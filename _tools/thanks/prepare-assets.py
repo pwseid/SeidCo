@@ -56,6 +56,7 @@ def main(src):
     boat_parts = ("boat", "rail-upper", "rail-bow")
     srcs += [os.path.join(a, "boat", n + ".png") for n in boat_parts]
     srcs += [os.path.join(layers, "background-empty-berth.png")]
+    srcs += [os.path.join(a, "couple", n + ".png") for n in ("summer", "peter")]
     if newer(os.path.join(out, "manifest.json"), srcs):
         print("web/ is up to date.")
         return
@@ -91,12 +92,20 @@ def main(src):
     empty.resize((BG_WIDTH, round(BG_WIDTH * m["height"] / m["width"])), Image.LANCZOS).save(
         os.path.join(out, "background-empty.webp"), "WEBP", quality=BG_QUALITY, method=6)
 
+    # the other photo spot: the sunset garden on its own
+    edge.save(os.path.join(out, "backdrop-garden.webp"), "WEBP", quality=BACKDROP_QUALITY, alpha_quality=92, method=6)
+    # the two of us one at a time (cut from our painting by assets/couple/split2.py; same canvas as the pair)
+    for n in ("summer", "peter"):
+        Image.open(os.path.join(a, "couple", n + ".png")).convert("RGBA").save(
+            os.path.join(out, "solo-" + n + ".webp"), "WEBP", quality=GROUP_QUALITY, alpha_quality=GROUP_ALPHA_QUALITY, method=6)
+
     for n in boat_parts:
         Image.open(os.path.join(a, "boat", n + ".png")).convert("RGBA").save(
             os.path.join(out, n + ".webp"), "WEBP", quality=82, alpha_quality=90, method=6)
 
     manifest = {"width": m["width"], "height": m["height"], "background": "background.webp",
                 "boatPhoto": "boat-photo.webp", "backdrop": "backdrop.webp", "backgroundEmpty": "background-empty.webp", "groups": groups,
+                "backdropGarden": "backdrop-garden.webp", "solo": {"summer": "solo-summer.webp", "peter": "solo-peter.webp"},
                 "photoCrop": list(PHOTO_CROP),
                 # where the boat pieces sit on the card (card px)
                 "boat": {"box": [1395, 430, 2700, 1290], "hull": "boat.webp",

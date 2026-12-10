@@ -46,6 +46,8 @@ const data = {
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
   boatPhoto: dataUrl(p('web', web.boatPhoto)),
   backdrop: dataUrl(p('web', web.backdrop)),
+  backdropGarden: dataUrl(p('web', web.backdropGarden)),
+  solo: { summer: dataUrl(p('web', web.solo.summer)), peter: dataUrl(p('web', web.solo.peter)) },
   photoCrop: web.photoCrop,
   bgEmpty: dataUrl(p('web', web.backgroundEmpty)),
   boat: { box: web.boat.box, hull: dataUrl(p('web', web.boat.hull)), railUpper: dataUrl(p('web', web.boat.railUpper)), railBow: dataUrl(p('web', web.boat.railBow)) },
