@@ -32,4 +32,13 @@
                 background: linear-gradient(135deg, #3d5f9e, #5a82c4) !important;
             }
             .staticrypt-hr { border-top-color: #f1dcd2 !important; }
+            /* while the page unlocks: a soft watercolor sun instead of a grey spinner */
+            html, body { background: #faf5ee; }
+            #staticrypt_loading { height: 100vh !important; background: #faf5ee; }
+            #staticrypt_loading .staticrypt-spinner {
+                width: 64px !important; height: 64px !important; border: 0 !important; border-radius: 50%;
+                background: radial-gradient(circle, #fff6d8 0 30%, #f7cf7d 55%, rgba(244, 180, 154, 0) 72%);
+                animation: thanks-sun 1.8s ease-in-out infinite !important;
+            }
+            @keyframes thanks-sun { 0%, 100% { transform: scale(.85); opacity: .75 } 50% { transform: scale(1.1); opacity: 1 } }
         </style>
