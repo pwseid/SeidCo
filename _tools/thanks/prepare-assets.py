@@ -23,7 +23,8 @@ BG_QUALITY = 80
 GROUP_QUALITY = 78       # groups stay at full card resolution: the photo feature enlarges them
 GROUP_ALPHA_QUALITY = 85
 PHOTO_QUALITY = 78
-BACKDROP_QUALITY = 88
+BACKDROP_QUALITY = 84
+PHOTO_CROP = (1050, 380, 2100)   # x, y, width on the card (height follows the deckled edge's shape)
 
 
 def newer(out, srcs):
@@ -54,6 +55,7 @@ def main(src):
     srcs += [os.path.join(a, "virginia-v-photo-web-2400px.jpg"), os.path.join(a, "photo-backdrop-sunset-lawn-v2.png")]
     boat_parts = ("boat", "rail-upper", "rail-bow")
     srcs += [os.path.join(a, "boat", n + ".png") for n in boat_parts]
+    srcs += [os.path.join(layers, "background-empty-berth.png")]
     if newer(os.path.join(out, "manifest.json"), srcs):
         print("web/ is up to date.")
         return
@@ -75,15 +77,27 @@ def main(src):
 
     Image.open(os.path.join(a, "virginia-v-photo-web-2400px.jpg")).convert("RGB").save(
         os.path.join(out, "boat-photo.webp"), "WEBP", quality=PHOTO_QUALITY, method=6)
-    Image.open(os.path.join(a, "photo-backdrop-sunset-lawn-v2.png")).convert("RGBA").save(
-        os.path.join(out, "backdrop.webp"), "WEBP", quality=BACKDROP_QUALITY, alpha_quality=92, method=6)
+    # the photo with us is taken right there in the scene: a crop of the venue (lawn, lake and the
+    # Virginia V behind you) with the deckled watercolor edge of the sunset-lawn backdrop
+    edge = Image.open(os.path.join(a, "photo-backdrop-sunset-lawn-v2.png")).convert("RGBA")
+    cx, cy, cw = PHOTO_CROP
+    ch = round(cw * edge.height / edge.width)
+    full = Image.open(os.path.join(layers, m["background"])).convert("RGB")
+    shot = full.crop((cx, cy, cx + cw, cy + ch)).convert("RGBA")
+    shot.putalpha(edge.getchannel("A").resize((cw, ch), Image.LANCZOS))
+    shot.save(os.path.join(out, "backdrop.webp"), "WEBP", quality=BACKDROP_QUALITY, alpha_quality=92, method=6)
+    # the same venue with the boat gone from her berth (made once by assets/boat/inpaint.py)
+    empty = Image.open(os.path.join(layers, "background-empty-berth.png")).convert("RGB")
+    empty.resize((BG_WIDTH, round(BG_WIDTH * m["height"] / m["width"])), Image.LANCZOS).save(
+        os.path.join(out, "background-empty.webp"), "WEBP", quality=BG_QUALITY, method=6)
 
     for n in boat_parts:
         Image.open(os.path.join(a, "boat", n + ".png")).convert("RGBA").save(
             os.path.join(out, n + ".webp"), "WEBP", quality=82, alpha_quality=90, method=6)
 
     manifest = {"width": m["width"], "height": m["height"], "background": "background.webp",
-                "boatPhoto": "boat-photo.webp", "backdrop": "backdrop.webp", "groups": groups,
+                "boatPhoto": "boat-photo.webp", "backdrop": "backdrop.webp", "backgroundEmpty": "background-empty.webp", "groups": groups,
+                "photoCrop": list(PHOTO_CROP),
                 # where the boat pieces sit on the card (card px)
                 "boat": {"box": [1395, 430, 2700, 1290], "hull": "boat.webp",
                          "railUpper": "rail-upper.webp", "railBow": "rail-bow.webp"}}
