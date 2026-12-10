@@ -26,7 +26,7 @@ const data = {
   })),
 };
 
-const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2')));
+const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2'))); // only if the CSS asks for it
 const js = read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js'));
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 
