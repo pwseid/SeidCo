@@ -13,6 +13,8 @@ the password are never committed: they live in `_private/thank-you/`, which is g
      `seid.co thank-you page`, else you are asked to paste it.
    - `_tools/thanks/build.sh --preview` writes an unencrypted preview to
      `_private/thank-you/build/preview.html` for checking locally. Never upload it.
+   - Each build also writes `_private/thank-you/build/qr-links.csv`: one personal QR link per group
+     (`?g=<code>` from `_private/thank-you/guests.json`) that greets them by name. Keep it private.
 4. `git add thanks/index.html && git commit -m "Update thank-you page" && git push`
 
 Files here: `build.sh` (the one command), `prepare-assets.py` (WebP copies of the images; needs

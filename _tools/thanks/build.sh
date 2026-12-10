@@ -100,9 +100,23 @@ node -e '
   fs.writeFileSync(out, html);
 ' "$TMP/enc/index.html" "$REPO/_tools/thanks/prompt-head.html" "$OUT_DIR/index.html" "$SRC/web/manifest.json"
 
+# 6. Private list of every group's personal QR link (for the printed inserts). Never commit it.
+LINK="$(grep -Eo "https://[^ ]*#staticrypt_pwd=[^ ]*" "$TMP/staticrypt.log" | tail -1)"
+mkdir -p "$SRC/build"
+node -e '
+  const fs = require("fs");
+  const [guests, link, out] = process.argv.slice(1);
+  const [base, hash] = link.split("#");
+  const rows = [["group", "code", "qr_link"]];
+  for (const g of JSON.parse(fs.readFileSync(guests, "utf8")).groups) rows.push([g.label, g.code, base + "?g=" + g.code + "#" + hash]);
+  rows.push(["(anyone, no personal greeting)", "", link]);
+  fs.writeFileSync(out, rows.map(r => r.map(v => "\"" + String(v).replace(/"/g, "\"\"") + "\"").join(",")).join("\n") + "\n");
+' "$SRC/guests.json" "$LINK" "$SRC/build/qr-links.csv"
+
 echo
 echo "Encrypted page written to thanks/index.html ($(wc -c < "$OUT_DIR/index.html" | tr -d " ") bytes)."
 echo "Next: git add thanks/index.html && git commit -m 'Update thank-you page' && git push"
 echo
-echo "QR / auto-unlock link:"
+echo "Personal QR links for every group: $SRC/build/qr-links.csv (private)"
+echo "General QR / auto-unlock link:"
 grep -Eo "https://[^ ]*#staticrypt_pwd=[^ ]*" "$TMP/staticrypt.log" | tail -1

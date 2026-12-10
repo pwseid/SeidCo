@@ -16,8 +16,33 @@ const dataUrl = f => `data:${MIME[path.extname(f)]};base64,${fs.readFileSync(f).
 const web = JSON.parse(read(p('web', 'manifest.json')));
 const config = JSON.parse(read(p('config.json')));
 delete config._note;
+// Personal links: one private code per group, kept stable in guests.json (created on first build).
+const guestsFile = p('guests.json');
+const guests = fs.existsSync(guestsFile) ? JSON.parse(read(guestsFile)) : {
+  _note: 'One entry per group. code = the private code in that group\'s QR link (never change it once printed). ' +
+    'note = optional personal message shown only to them. album = optional link to their own photo album.',
+  groups: [],
+};
+const ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
+const crypto = require('crypto');
+const used = new Set(guests.groups.map(g => g.code));
+const newCode = () => { let c; do { c = Array.from(crypto.randomBytes(6), b => ALPHA[b % ALPHA.length]).join(''); } while (used.has(c)); used.add(c); return c; };
+let changed = !fs.existsSync(guestsFile);
+for (const g of web.groups) {
+  if (g.label === 'Peter / Summer' || guests.groups.some(x => x.label === g.label)) continue;
+  guests.groups.push({ label: g.label, code: newCode(), note: '', album: '' }); changed = true;
+}
+if (changed) fs.writeFileSync(guestsFile, JSON.stringify(guests, null, 2) + '\n');
+const personal = {};
+for (const x of guests.groups) {
+  const i = web.groups.findIndex(g => g.label === x.label);
+  if (i < 0) { console.error('guests.json: no group called "' + x.label + '" on the card; skipping it'); continue; }
+  personal[x.code] = { i, note: x.note || '', album: x.album || '' };
+}
+
 const data = {
   config,
+  personal,
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
   boatPhoto: dataUrl(p('web', web.boatPhoto)),
   backdrop: dataUrl(p('web', web.backdrop)),
