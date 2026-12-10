@@ -46,6 +46,7 @@ const data = {
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
   boatPhoto: dataUrl(p('web', web.boatPhoto)),
   backdrop: dataUrl(p('web', web.backdrop)),
+  boat: { box: web.boat.box, hull: dataUrl(p('web', web.boat.hull)), railUpper: dataUrl(p('web', web.boat.railUpper)), railBow: dataUrl(p('web', web.boat.railBow)) },
   groups: web.groups.map(g => ({
     label: g.label, names: g.names, x: g.x, y: g.y, w: g.w, h: g.h, feetY: g.feetY, src: dataUrl(p('web', g.file)),
   })),

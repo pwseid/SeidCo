@@ -7,6 +7,8 @@ SOURCE_DIR defaults to _private/thank-you (gitignored). Reads
   assets/card-layers/manifest.json, background.png, groups/*.png
   assets/virginia-v-photo-web-2400px.jpg
   assets/photo-backdrop-sunset-lawn-v2.png
+  assets/boat/boat.png, rail-upper.png, rail-bow.png (the painted Virginia V cut out of the
+    background, and the railings people stand behind; made once by assets/boat/gc.py + post.py)
 and writes SOURCE_DIR/web/ (WebP copies + manifest.json) that build.sh inlines into
 the encrypted page. Needs Pillow (pip3 install pillow). Skips work when web/ is newer
 than its sources, so it is cheap to run on every build.
@@ -50,6 +52,8 @@ def main(src):
     srcs = [os.path.join(layers, "manifest.json"), os.path.join(layers, m["background"])]
     srcs += [os.path.join(layers, g["file"]) for g in m["groups"]]
     srcs += [os.path.join(a, "virginia-v-photo-web-2400px.jpg"), os.path.join(a, "photo-backdrop-sunset-lawn-v2.png")]
+    boat_parts = ("boat", "rail-upper", "rail-bow")
+    srcs += [os.path.join(a, "boat", n + ".png") for n in boat_parts]
     if newer(os.path.join(out, "manifest.json"), srcs):
         print("web/ is up to date.")
         return
@@ -74,8 +78,15 @@ def main(src):
     Image.open(os.path.join(a, "photo-backdrop-sunset-lawn-v2.png")).convert("RGBA").save(
         os.path.join(out, "backdrop.webp"), "WEBP", quality=BACKDROP_QUALITY, alpha_quality=92, method=6)
 
+    for n in boat_parts:
+        Image.open(os.path.join(a, "boat", n + ".png")).convert("RGBA").save(
+            os.path.join(out, n + ".webp"), "WEBP", quality=82, alpha_quality=90, method=6)
+
     manifest = {"width": m["width"], "height": m["height"], "background": "background.webp",
-                "boatPhoto": "boat-photo.webp", "backdrop": "backdrop.webp", "groups": groups}
+                "boatPhoto": "boat-photo.webp", "backdrop": "backdrop.webp", "groups": groups,
+                # where the boat pieces sit on the card (card px)
+                "boat": {"box": [1395, 430, 2700, 1290], "hull": "boat.webp",
+                         "railUpper": "rail-upper.webp", "railBow": "rail-bow.webp"}}
     with open(os.path.join(out, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
     total = sum(os.path.getsize(os.path.join(dp, fn)) for dp, _, fns in os.walk(out) for fn in fns)
