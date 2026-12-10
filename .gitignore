@@ -1,0 +1,8 @@
+# Private wedding thank-you page: plaintext source, painting, scratch files. Never commit.
+_private/
+*.src.html
+*.jpg
+*.jpeg
+*.png
+.DS_Store
+node_modules/
