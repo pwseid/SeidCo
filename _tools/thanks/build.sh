@@ -4,8 +4,11 @@
 #   _tools/thanks/build.sh [SOURCE_DIR]
 #
 # SOURCE_DIR (default: _private/thanks, which is gitignored) must contain:
-#   index.src.html        the editable page, with __PAINTING_DATA_URL__ where the painting goes
-#   card-web-2400px.jpg   the painting (gets inlined as base64, so it is encrypted too)
+#   index.src.html   the editable page
+#   layers/          painting layers from make-layers.py (manifest.json, background.webp,
+#                    groups/*.webp), inlined where the page says __LAYERS_JSON__
+#   card-web-2400px.jpg  only if the page uses __PAINTING_DATA_URL__
+# Every image is inlined as a base64 data URL, so it is encrypted too.
 #
 # Password: taken from $STATICRYPT_PASSWORD, otherwise you are prompted (paste it
 # from your password manager). It is never written to disk.
@@ -23,7 +26,6 @@ OUT_DIR="$REPO/thanks"
 STATICRYPT_VERSION="3.5.4"
 
 [ -f "$SRC/index.src.html" ] || { echo "Missing $SRC/index.src.html" >&2; exit 1; }
-[ -f "$SRC/card-web-2400px.jpg" ] || { echo "Missing $SRC/card-web-2400px.jpg" >&2; exit 1; }
 case "$SRC/" in "$REPO"/_private/*|"$REPO"/_private/) ;; "$REPO"/*)
   echo "Refusing: source folder is inside the repo but not in _private/ (it could get committed)." >&2; exit 1;; esac
 
@@ -36,16 +38,30 @@ export STATICRYPT_PASSWORD
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# 1. Inline the painting as a base64 data URL (plaintext only ever lives in $TMP).
+# 1. Inline the painting as base64 data URLs (plaintext only ever lives in $TMP).
 node -e '
-  const fs = require("fs");
-  const [src, img, out] = process.argv.slice(1);
-  const html = fs.readFileSync(src, "utf8");
-  if (!html.includes("__PAINTING_DATA_URL__")) { console.error("index.src.html has no __PAINTING_DATA_URL__"); process.exit(1); }
-  const data = "data:image/jpeg;base64," + fs.readFileSync(img).toString("base64");
-  fs.mkdirSync(require("path").dirname(out), { recursive: true });
-  fs.writeFileSync(out, html.split("__PAINTING_DATA_URL__").join(data));
-' "$SRC/index.src.html" "$SRC/card-web-2400px.jpg" "$TMP/plain/index.html"
+  const fs = require("fs"), path = require("path");
+  const [srcDir, out] = process.argv.slice(1);
+  let html = fs.readFileSync(path.join(srcDir, "index.src.html"), "utf8");
+  const dataUrl = (file, type) => "data:" + type + ";base64," + fs.readFileSync(file).toString("base64");
+  if (html.includes("__PAINTING_DATA_URL__")) {
+    html = html.split("__PAINTING_DATA_URL__").join(dataUrl(path.join(srcDir, "card-web-2400px.jpg"), "image/jpeg"));
+  }
+  if (html.includes("__LAYERS_JSON__")) {
+    const dir = path.join(srcDir, "layers");
+    const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+    const layers = {
+      width: m.width, height: m.height,
+      background: dataUrl(path.join(dir, m.background), "image/webp"),
+      groups: m.groups.map(g => ({ names: g.names, x: g.x, y: g.y, w: g.w, h: g.h, feetY: g.feetY,
+                                   src: dataUrl(path.join(dir, g.file), "image/webp") })),
+    };
+    html = html.replace("__LAYERS_JSON__", () => JSON.stringify(layers));
+  }
+  if (/__[A-Z_]+__/.test(html.replace(/__proto__/g, ""))) { console.error("Unreplaced placeholder in page"); process.exit(1); }
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, html);
+' "$SRC" "$TMP/plain/index.html"
 
 # 2. Encrypt (AES-256 via StatiCrypt v3), styled to match the page.
 cd "$REPO"
@@ -77,7 +93,7 @@ node -e '
   const marker = "<meta charset=\"utf-8\" />";
   if (!html.includes(marker)) { console.error("StatiCrypt template changed; cannot inject head"); process.exit(1); }
   html = html.replace(marker, marker + "\n" + fs.readFileSync(head, "utf8"));
-  if (html.includes("data:image/jpeg;base64")) { console.error("Plain image found in output; aborting"); process.exit(1); }
+  if (/data:image\/(jpeg|webp|png);base64/.test(html)) { console.error("Plain image found in output; aborting"); process.exit(1); }
   fs.writeFileSync(out, html);
 ' "$TMP/enc/index.html" "$REPO/_tools/thanks/prompt-head.html" "$OUT_DIR/index.html"
 
