@@ -33,16 +33,29 @@ for (const g of web.groups) {
   guests.groups.push({ label: g.label, code: newCode(), note: '', album: '' }); changed = true;
 }
 if (changed) fs.writeFileSync(guestsFile, JSON.stringify(guests, null, 2) + '\n');
+// Media on Cloudflare R2 (photos, video): keys from media-keys.json (made by media-keys.js).
+const keysFile = p('media-keys.json');
+const mkeys = fs.existsSync(keysFile) ? JSON.parse(read(keysFile)) : null;
+// Each personal entry is sealed with its own code: the page only holds a hash of the code, so a guest
+// can open their own entry (who they are, their note, their photos' key) but nobody else's.
 const personal = {};
 for (const x of guests.groups) {
   const i = web.groups.findIndex(g => g.label === x.label);
   if (i < 0) { console.error('guests.json: no group called "' + x.label + '" on the card; skipping it'); continue; }
-  personal[x.code] = { i, note: x.note || '', album: x.album || '' };
+  const entry = { i, note: x.note || '', album: x.album || '', media: mkeys && mkeys.groups[x.label] || null };
+  const code = x.code.toLowerCase();
+  const h = crypto.createHash('sha256').update('seid-thanks:' + code).digest('hex').slice(0, 32);
+  const k = crypto.pbkdf2Sync(code, h, 150000, 32, 'sha256');
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', k, iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(entry), 'utf8'), c.final(), c.getAuthTag()]);
+  personal[h] = { iv: iv.toString('base64'), ct: ct.toString('base64') };
 }
 
 const data = {
   config,
   personal,
+  media: mkeys ? { base: mkeys.base, shared: mkeys.collections.shared, guestpix: mkeys.collections.guestpix, video: mkeys.collections.video } : null,
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
   boatPhoto: dataUrl(p('web', web.boatPhoto)),
   backdrop: dataUrl(p('web', web.backdrop)),
@@ -57,7 +70,8 @@ const data = {
 };
 
 const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2'))); // only if the CSS asks for it
-const js = read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js'));
+// prelude.js opens the visitor's own entry (async), then runs the page
+const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n};\nwindow.__THANKS_GO__();';
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 
 let html = read(p('src', 'index.html'));
