@@ -39,3 +39,18 @@ so only their personal QR link opens "Photos of you".
 - New photos show up without rebuilding the page. Rebuild only when `media-keys.json` or guests change.
 - `thanks/vendor/hls.light.min.js` is hls.js 1.6.19 (Apache-2.0, see `hls.js-LICENSE.txt`), loaded only
   when someone presses play.
+
+## Guest uploads ("Share your photos" on the page)
+
+Guests send photos and videos (up to 5 GB each; videos go in 50 MB pieces) to a small Cloudflare
+Worker (`upload-worker/`), which writes them into a **private** R2 bucket `seid-wedding-uploads`
+(no public URL). The page carries only the Worker address and the guests' upload token, inside the
+password lock. The admin token that lists and downloads files stays in `media-keys.json` on the Mac.
+
+- `Set up guest uploads.command`: once. Signs in to Cloudflare in the browser (`wrangler login`),
+  creates the bucket, deploys the Worker, sets its two secrets and saves `upload.{url,token,admin}`
+  in `media-keys.json`. Then rebuild the page so the box appears.
+- `Get guest uploads.command`: downloads new files into `media/guest-uploads/<who>/`
+  (skips ones it already has). Copy the keepers into `media/guestpix/<tab>/` and run Upload photos.
+- Local test: `wrangler dev` in `upload-worker/` with a `.dev.vars` holding UPLOAD_TOKEN and ADMIN_TOKEN,
+  and `ALLOW_ORIGINS` including your local preview origin.

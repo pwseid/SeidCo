@@ -60,6 +60,8 @@ const data = {
   config,
   personal,
   media: mkeys ? { base: mkeys.base, shared: mkeys.collections.shared, guestpix: mkeys.collections.guestpix, video: mkeys.collections.video } : null,
+  // guest uploads: only the address and the guests' token (never the admin token, which stays on the Mac)
+  upload: mkeys && mkeys.upload && mkeys.upload.url ? { url: mkeys.upload.url, token: mkeys.upload.token } : null,
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
   boatPhoto: dataUrl(p('web', web.boatPhoto)),
   backdrop: dataUrl(p('web', web.backdrop)),
@@ -75,7 +77,7 @@ const data = {
 
 const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2'))); // only if the CSS asks for it
 // prelude.js opens the visitor's own entry (async), then runs the page
-const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n};\nwindow.__THANKS_GO__();';
+const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n' + (fs.existsSync(p('src', 'upload.js')) ? read(p('src', 'upload.js')) : '') + '\n};\nwindow.__THANKS_GO__();';
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 
 let html = read(p('src', 'index.html'));
