@@ -8,11 +8,12 @@
 //     PUT  /mpu/part?key=&id=&n=       one part (≤ 90 MB; the page sends 50 MB parts)
 //     POST /mpu/complete {key,id,parts}
 //     POST /mpu/abort    {key,id}
+//     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (ntfy.sh)
 //   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
 //     GET  /list?cursor=               what has been uploaded
 //     GET  /get?key=                   download one file
 //
-// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN (wrangler secret put). Bucket binding: UP.
+// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
 const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
 const MAX_PART = 90 * 1024 ** 2;       // below the Workers 100 MB request-body limit
 const OK_EXT = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|dng|raw|cr2|cr3|nef|arw|mov|mp4|m4v|3gp|avi|mkv|webm|hevc)$/i;
@@ -57,7 +58,7 @@ const typeOf = name => {
 const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const h = cors(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: h['access-control-allow-origin'] ? 204 : 403, headers: h });
     const u = new URL(req.url), q = u.searchParams, path = u.pathname;
@@ -110,6 +111,18 @@ export default {
       if (path === '/mpu/abort' && req.method === 'POST') {
         const b = await req.json();
         if (isOurKey(b.key)) await env.UP.resumeMultipartUpload(b.key, b.id).abort().catch(() => {});
+        return json({ ok: true }, 200, h);
+      }
+      if (path === '/done' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const n = k => Math.max(0, Math.min(9999, +b[k] || 0));
+        const p = n('photos'), v = n('videos');
+        if (env.NTFY_TOPIC && p + v > 0) {
+          const what = [p && `${p} photo${p === 1 ? '' : 's'}`, v && `${v} video${v === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+          ctx.waitUntil(fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST',
+            headers: { title: 'New wedding photos', tags: 'camera' },
+            body: `${clean(b.from, 80) || 'Someone'} sent ${what}. Run "Get guest uploads" to see them.` }).catch(() => {}));
+        }
         return json({ ok: true }, 200, h);
       }
       return json({ error: 'not found' }, 404, h);

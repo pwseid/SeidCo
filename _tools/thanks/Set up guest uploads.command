@@ -14,7 +14,7 @@ trap 'echo; echo "Something went wrong (see above)."; pause' ERR
 node -e '
 const fs=require("fs"),c=require("crypto");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));
 k.upload=k.upload||{};const r=()=>c.randomBytes(24).toString("base64url");
-k.upload.token=k.upload.token||r();k.upload.admin=k.upload.admin||r();
+k.upload.token=k.upload.token||r();k.upload.admin=k.upload.admin||r();k.upload.ntfy=k.upload.ntfy||("seid-wedding-"+c.randomBytes(9).toString("hex"));
 fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");'
 
 echo "== Signing in to Cloudflare (a browser window opens; click Allow) =="
@@ -32,11 +32,15 @@ URL=$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/seid-deploy.log | hea
 echo "== Setting its passwords =="
 node -p 'require("../media-keys.json").upload.token' | $W secret put UPLOAD_TOKEN
 node -p 'require("../media-keys.json").upload.admin' | $W secret put ADMIN_TOKEN
+node -p 'require("../media-keys.json").upload.ntfy' | $W secret put NTFY_TOPIC
 cd ..
 node -e 'const fs=require("fs");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));k.upload.url=process.argv[1];fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");' "$URL"
 
 echo "== Checking it =="
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $(node -p 'require("./media-keys.json").upload.admin')" "$URL/list")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $(node -p 'require("./media-keys.json").upload.admin')" "$URL/list" || true)
 [ "$code" = 200 ] && echo "All set: $URL" || echo "The service answered $code; it can take a minute to start. Try \"Get guest uploads\" in a bit."
-echo "The page needs one rebuild to show the upload button."
+echo
+echo "Phone notifications: install the free ntfy app (iPhone/Android), tap +, and subscribe to:"
+echo "  $(node -p 'require("./media-keys.json").upload.ntfy')"
+echo "(keep that name private; anyone who has it sees the notifications)"
 pause
