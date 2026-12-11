@@ -23,3 +23,19 @@ Pillow only when the images change), `inline.js` (bundles everything into one HT
 
 `.staticrypt.json` holds the salt. Keep it committed and unchanged, and keep the same password,
 and the printed QR link keeps working after every rebuild.
+
+## Photos and the wedding video (Cloudflare R2)
+
+Photos and video are not in the page. They sit in the R2 bucket `seid-wedding`, every file
+encrypted before upload, and the page decrypts them after it is unlocked. Keys are in
+`_private/thank-you/media-keys.json` (gitignored, made once by `node _tools/thanks/media-keys.js _private/thank-you`)
+and get built into the locked page. Each group's own photo key is sealed with that group's code,
+so only their personal QR link opens "Photos of you".
+
+- `media-upload.mjs` + `Upload photos.command`: copy both next to `media-keys.json`, sort files into
+  `media/shared`, `media/guestpix`, `media/video`, `media/groups/<names>/`, double-click. It resizes
+  (thumb 520 px, full 2400 px), encrypts, uploads only what changed, and removes what you deleted.
+  Video becomes AES-128 HLS (1080p + 540p) with ffmpeg. R2 keys are asked once and kept in the Keychain.
+- New photos show up without rebuilding the page. Rebuild only when `media-keys.json` or guests change.
+- `thanks/vendor/hls.light.min.js` is hls.js 1.6.19 (Apache-2.0, see `hls.js-LICENSE.txt`), loaded only
+  when someone presses play.
