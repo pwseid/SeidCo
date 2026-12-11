@@ -41,13 +41,23 @@ const folderName = label => {
   const parts = label.split(' / ').map(s => s.replace(/[\\/:*?"<>|]/g, '').trim());
   return parts.length < 2 ? parts[0] : parts.slice(0, -1).join(', ') + ' & ' + parts[parts.length - 1];
 };
+// Guest photos can be sorted into these tabs (subfolders of media/guestpix); anything left loose shows under "All".
+const GUEST_TABS = ['Welcome Meetup', 'Wedding Day', 'Boat Cruise'];
 function ensureFolders() {
   for (const d of ['shared', 'guestpix', 'video', 'groups']) fs.mkdirSync(path.join(MEDIA, d), { recursive: true });
+  for (const t of GUEST_TABS) fs.mkdirSync(path.join(MEDIA, 'guestpix', t), { recursive: true });
   for (const label of Object.keys(KEYS.groups)) fs.mkdirSync(path.join(MEDIA, 'groups', folderName(label)), { recursive: true });
 }
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 const listFiles = (dir, re) => !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
-  .filter(e => e.isFile() && !e.name.startsWith('.') && re.test(e.name)).map(e => e.name)
-  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  .filter(e => e.isFile() && !e.name.startsWith('.') && re.test(e.name)).map(e => e.name).sort(byName);
+// files directly in dir, then one level of subfolders (as "Sub/file.jpg"), subfolders in `order` first
+const listTree = (dir, re, order = []) => {
+  if (!fs.existsSync(dir)) return [];
+  const subs = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name)
+    .sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || byName(a, b); });
+  return [...listFiles(dir, re), ...subs.flatMap(sd => listFiles(path.join(dir, sd), re).map(f => sd + '/' + f))];
+};
 
 // ---------- crypto ----------
 const seal = (buf, keyB64) => {               // iv(12) | ciphertext | tag(16): what WebCrypto AES-GCM expects
@@ -175,9 +185,14 @@ const S = state[target];
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 1));
 const sig = f => { const s = fs.statSync(f); return s.size + ':' + Math.round(s.mtimeMs); };
 
-async function syncPhotos(name, dir, coll) {
-  const files = listFiles(dir, PHOTO_EXT);
+async function syncPhotos(name, dir, coll, tabs) {
+  const files = tabs ? listTree(dir, PHOTO_EXT, tabs) : listFiles(dir, PHOTO_EXT);
   const st = (S[coll.id] = S[coll.id] || {});
+  // a photo only moved into (or between) tab folders keeps its upload: same file name, size and date
+  for (const f of files) if (!st[f]) {
+    const was = Object.keys(st).find(k => !files.includes(k) && path.basename(k) === path.basename(f) && st[k].sig === sig(path.join(dir, f)));
+    if (was) { st[f] = st[was]; delete st[was]; }
+  }
   let added = 0, removed = 0;
   for (const f of Object.keys(st)) if (!files.includes(f) || st[f].sig !== sig(path.join(dir, f))) {
     if (!files.includes(f) || st[f].sig !== sig(path.join(dir, f))) {
@@ -195,7 +210,7 @@ async function syncPhotos(name, dir, coll) {
     process.stdout.write(`\r  ${name}: ${added}/${todo.length} new`);
   });
   if (todo.length) process.stdout.write('\n');
-  const items = files.filter(f => st[f]).map(f => ({ f: st[f].id }));
+  const items = files.filter(f => st[f]).map(f => (f.includes('/') ? { f: st[f].id, s: f.split('/')[0] } : { f: st[f].id }));
   await put(`m/${coll.id}`, seal(Buffer.from(JSON.stringify({ v: 1, items })), coll.key), 'application/octet-stream', 'no-cache');
   console.log(`  ${name}: ${items.length} photo${items.length === 1 ? '' : 's'}${added ? `, ${added} new` : ''}${removed ? `, ${removed} removed` : ''}`);
 }
@@ -256,7 +271,7 @@ async function main() {
   if (!LOCAL) await login();
   console.log(LOCAL ? `Writing encrypted files to ${LOCAL}` : `Uploading to R2 bucket ${KEYS.bucket}`);
   await syncPhotos('wedding photos', path.join(MEDIA, 'shared'), KEYS.collections.shared);
-  await syncPhotos('guest photos', path.join(MEDIA, 'guestpix'), KEYS.collections.guestpix);
+  await syncPhotos('guest photos', path.join(MEDIA, 'guestpix'), KEYS.collections.guestpix, GUEST_TABS);
   for (const [label, coll] of Object.entries(KEYS.groups)) {
     const dir = path.join(MEDIA, 'groups', folderName(label));
     if (listFiles(dir, PHOTO_EXT).length || (S[coll.id] && Object.keys(S[coll.id]).length)) await syncPhotos(folderName(label), dir, coll);
