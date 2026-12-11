@@ -1,0 +1,12 @@
+# Guest uploads for seid.co/thanks/. Deployed by "Set up guest uploads.command" (deploy.sh).
+name = "seid-wedding-uploads"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+ALLOW_ORIGINS = "https://seid.co"
+
+[[r2_buckets]]
+binding = "UP"
+bucket_name = "seid-wedding-uploads"

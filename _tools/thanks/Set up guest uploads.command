@@ -1,0 +1,42 @@
+#!/bin/bash
+# Double-click ONCE to put the guest upload service on your Cloudflare account.
+# It signs in to Cloudflare in your browser (click Allow), makes a private bucket
+# "seid-wedding-uploads", deploys the little service in upload-worker/, and saves its
+# address and passwords into media-keys.json. Safe to run again (it reuses what's there).
+cd "$(dirname "$0")" || exit 1
+set -e
+if ! command -v node >/dev/null; then echo "Node.js is needed: https://nodejs.org (LTS)"; read -r -p "Press Return to close."; exit 1; fi
+W="npx --yes wrangler@4"
+pause() { echo; read -r -p "Press Return to close."; }
+trap 'echo; echo "Something went wrong (see above)."; pause' ERR
+
+# 1. two random passwords: one the page uses to send files, one only this Mac uses to fetch them
+node -e '
+const fs=require("fs"),c=require("crypto");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));
+k.upload=k.upload||{};const r=()=>c.randomBytes(24).toString("base64url");
+k.upload.token=k.upload.token||r();k.upload.admin=k.upload.admin||r();
+fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");'
+
+echo "== Signing in to Cloudflare (a browser window opens; click Allow) =="
+$W whoami 2>/dev/null | grep -q "associated with the email" || $W login
+
+cd upload-worker
+echo "== Making the private bucket (an 'already exists' message is fine) =="
+$W r2 bucket create seid-wedding-uploads || true
+
+echo "== Deploying the upload service =="
+$W deploy | tee /tmp/seid-deploy.log
+URL=$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/seid-deploy.log | head -1)
+[ -n "$URL" ] || { echo "Couldn't find the service address in the output above."; false; }
+
+echo "== Setting its passwords =="
+node -p 'require("../media-keys.json").upload.token' | $W secret put UPLOAD_TOKEN
+node -p 'require("../media-keys.json").upload.admin' | $W secret put ADMIN_TOKEN
+cd ..
+node -e 'const fs=require("fs");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));k.upload.url=process.argv[1];fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");' "$URL"
+
+echo "== Checking it =="
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $(node -p 'require("./media-keys.json").upload.admin')" "$URL/list")
+[ "$code" = 200 ] && echo "All set: $URL" || echo "The service answered $code; it can take a minute to start. Try \"Get guest uploads\" in a bit."
+echo "The page needs one rebuild to show the upload button."
+pause

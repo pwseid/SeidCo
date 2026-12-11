@@ -1,0 +1,120 @@
+// Guest uploads for the private thank-you page (seid.co/thanks/).
+// The page sends photos and videos here; they land in a PRIVATE R2 bucket (no public URL), so
+// nothing a guest uploads can be seen by anyone until Peter downloads it with "Get guest uploads".
+//
+//   guests (need UPLOAD_TOKEN, which lives only inside the password-locked page):
+//     POST /put?name=&from=            small file in one go (≤ 90 MB)
+//     POST /mpu/create  {name,from}    big file (videos): start a multipart upload
+//     PUT  /mpu/part?key=&id=&n=       one part (≤ 90 MB; the page sends 50 MB parts)
+//     POST /mpu/complete {key,id,parts}
+//     POST /mpu/abort    {key,id}
+//   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
+//     GET  /list?cursor=               what has been uploaded
+//     GET  /get?key=                   download one file
+//
+// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN (wrangler secret put). Bucket binding: UP.
+const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
+const MAX_PART = 90 * 1024 ** 2;       // below the Workers 100 MB request-body limit
+const OK_EXT = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|dng|raw|cr2|cr3|nef|arw|mov|mp4|m4v|3gp|avi|mkv|webm|hevc)$/i;
+
+const json = (o, status = 200, h = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', ...h } });
+
+function cors(req, env) {
+  const o = req.headers.get('origin') || '';
+  const allow = (env.ALLOW_ORIGINS || 'https://seid.co').split(',').map(s => s.trim());
+  return allow.includes(o) ? {
+    'access-control-allow-origin': o, 'vary': 'origin',
+    'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-max-age': '86400',
+  } : {};
+}
+
+// same-length compare, so the token can't be guessed a character at a time
+function same(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const bearer = req => (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+
+// keep names tidy and safe: "2026-12-11/Melanie & Eric/k3j9x2-IMG_3194.jpeg"
+const clean = (s, n) => String(s || '').normalize('NFC').replace(/[\u0000-\u001f\/\\:*?"<>|#%{}^~\[\]`]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+function newKey(name, from) {
+  const file = clean(name, 120) || 'file';
+  if (!OK_EXT.test(file)) return null;
+  const who = clean(from, 80) || 'Someone';
+  const day = new Date().toISOString().slice(0, 10);
+  const rnd = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+  return `${day}/${who}/${rnd}-${file}`;
+}
+const typeOf = name => {
+  const e = (name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || '';
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', webp: 'image/webp',
+    mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm' })[e] || 'application/octet-stream';
+};
+// a multipart key must be one this service made (date/who/rnd-file), never an arbitrary path
+const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
+
+export default {
+  async fetch(req, env) {
+    const h = cors(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: h['access-control-allow-origin'] ? 204 : 403, headers: h });
+    const u = new URL(req.url), q = u.searchParams, path = u.pathname;
+    try {
+      // ----- Peter -----
+      if (path === '/list' || path === '/get') {
+        if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
+        if (path === '/list') {
+          const r = await env.UP.list({ cursor: q.get('cursor') || undefined, limit: 1000, include: ['customMetadata'] });
+          return json({ items: r.objects.map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, from: o.customMetadata?.from || '' })), cursor: r.truncated ? r.cursor : null });
+        }
+        const o = await env.UP.get(q.get('key') || '');
+        if (!o) return json({ error: 'not found' }, 404);
+        return new Response(o.body, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(o.size) } });
+      }
+
+      // ----- guests -----
+      if (!same(bearer(req), env.UPLOAD_TOKEN)) return json({ error: 'not allowed' }, 401, h);
+      if (path === '/put' && req.method === 'POST') {
+        const len = +req.headers.get('content-length') || 0;
+        if (!len || len > MAX_PART) return json({ error: 'too big for one go' }, 413, h);
+        const key = newKey(q.get('name'), q.get('from'));
+        if (!key) return json({ error: 'only photos and videos, please' }, 415, h);
+        await env.UP.put(key, req.body, { httpMetadata: { contentType: typeOf(key) }, customMetadata: { from: clean(q.get('from'), 80) } });
+        return json({ ok: true, key }, 200, h);
+      }
+      if (path === '/mpu/create' && req.method === 'POST') {
+        const b = await req.json();
+        if (b.size && b.size > MAX_FILE) return json({ error: 'too big' }, 413, h);
+        const key = newKey(b.name, b.from);
+        if (!key) return json({ error: 'only photos and videos, please' }, 415, h);
+        const m = await env.UP.createMultipartUpload(key, { httpMetadata: { contentType: typeOf(key) }, customMetadata: { from: clean(b.from, 80) } });
+        return json({ key, id: m.uploadId }, 200, h);
+      }
+      if (path === '/mpu/part' && req.method === 'PUT') {
+        const key = q.get('key'), n = +q.get('n');
+        if (!isOurKey(key) || !(n >= 1 && n <= 10000)) return json({ error: 'bad part' }, 400, h);
+        const len = +req.headers.get('content-length') || 0;
+        if (!len || len > MAX_PART) return json({ error: 'part too big' }, 413, h);
+        const p = await env.UP.resumeMultipartUpload(key, q.get('id')).uploadPart(n, req.body);
+        return json({ n: p.partNumber, etag: p.etag }, 200, h);
+      }
+      if (path === '/mpu/complete' && req.method === 'POST') {
+        const b = await req.json();
+        if (!isOurKey(b.key) || !Array.isArray(b.parts)) return json({ error: 'bad request' }, 400, h);
+        const parts = b.parts.map(p => ({ partNumber: +p.n, etag: String(p.etag) }));
+        await env.UP.resumeMultipartUpload(b.key, b.id).complete(parts);
+        return json({ ok: true, key: b.key }, 200, h);
+      }
+      if (path === '/mpu/abort' && req.method === 'POST') {
+        const b = await req.json();
+        if (isOurKey(b.key)) await env.UP.resumeMultipartUpload(b.key, b.id).abort().catch(() => {});
+        return json({ ok: true }, 200, h);
+      }
+      return json({ error: 'not found' }, 404, h);
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 500, h);
+    }
+  },
+};
