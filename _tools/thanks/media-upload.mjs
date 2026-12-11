@@ -59,27 +59,52 @@ const rid = () => crypto.randomBytes(9).toString('hex');
 
 // ---------- R2 (S3 API, SigV4) ----------
 let CREDS = null;
+// One prompt at a time, with plain terminal echo (no readline line editing): the uploads run in
+// parallel, so the keys are asked for once, up front, before anything else starts.
 async function ask(q, hidden) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  if (hidden) rl._writeToOutput = s => { if (s.includes(q)) process.stdout.write(s); };
-  const a = await new Promise(r => rl.question(q, r)); rl.close(); if (hidden) process.stdout.write('\n');
-  return a.trim();
+  process.stdout.write(q);
+  const tty = process.stdin.isTTY;
+  if (hidden && tty) spawnSync('stty', ['-echo'], { stdio: ['inherit', 'ignore', 'ignore'] });
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  const a = await new Promise(r => rl.once('line', r)); rl.close();
+  if (hidden && tty) { spawnSync('stty', ['echo'], { stdio: ['inherit', 'ignore', 'ignore'] }); process.stdout.write('\n'); }
+  return String(a).replace(/\s+/g, '');
 }
-async function creds() {
-  if (CREDS) return CREDS;
-  if (process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY) return (CREDS = { id: process.env.R2_ACCESS_KEY_ID, secret: process.env.R2_SECRET_ACCESS_KEY });
-  const KC = ['-s', 'seid-wedding R2', '-a', 'r2'];
+const KC = ['-s', 'seid-wedding R2', '-a', 'r2'];
+function fromKeychain() {
   try {
     const v = execFileSync('security', ['find-generic-password', ...KC, '-w'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
-    const [id, secret] = v.split(':'); if (id && secret) return (CREDS = { id, secret });
+    const [id, secret] = v.split(':'); if (id && secret) return { id, secret };
   } catch (e) { /* not saved yet */ }
-  console.log('\nR2 keys (Cloudflare > R2 > Manage API tokens). They are saved in your Mac Keychain, not in any file.');
-  const id = await ask('Access Key ID: ');
-  const secret = await ask('Secret Access Key (hidden): ', true);
-  try { execFileSync('security', ['add-generic-password', '-U', ...KC, '-w', id + ':' + secret]); console.log('Saved in Keychain as "seid-wedding R2".'); }
-  catch (e) { console.log('(Could not save to Keychain; you will be asked again next time.)'); }
-  return (CREDS = { id, secret });
+  return null;
 }
+async function askKeys() {
+  console.log('\nR2 keys (from the API token you made in Cloudflare > R2). They are saved in your Mac Keychain, not in any file.');
+  const id = await ask('Paste the Access Key ID, then press Return: ');
+  const secret = await ask('Paste the Secret Access Key (it stays hidden), then press Return: ', true);
+  return { id, secret };
+}
+// Check the keys with one tiny upload before doing any work; ask again if R2 refuses them.
+async function login() {
+  if (process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY) { CREDS = { id: process.env.R2_ACCESS_KEY_ID, secret: process.env.R2_SECRET_ACCESS_KEY }; return; }
+  let c = fromKeychain(), saved = !!c;
+  for (let tries = 0; ; tries++) {
+    if (!c) { c = await askKeys(); saved = false; }
+    CREDS = c;
+    const r = await rawPut('check/ok', Buffer.from('ok'), 'text/plain', 'no-cache');
+    if (r.ok) break;
+    if (r.status !== 401 && r.status !== 403) throw new Error(`Could not reach R2 (${r.status}). Check the internet connection and try again.\n${(r.body || '').slice(0, 300)}`);
+    console.log(saved ? 'R2 did not accept the saved keys. Please enter them again.' : 'R2 did not accept those keys. Please check them and try again.');
+    if (saved) { try { execFileSync('security', ['delete-generic-password', ...KC], { stdio: 'ignore' }); } catch (e) {} }
+    c = null;
+    if (tries >= 2) throw new Error('R2 refused the keys three times. Make a new API token (Object Read & Write, bucket seid-wedding) and run this again.');
+  }
+  if (!saved) {
+    try { execFileSync('security', ['add-generic-password', '-U', ...KC, '-w', CREDS.id + ':' + CREDS.secret]); console.log('Keys OK, saved in Keychain as "seid-wedding R2".'); }
+    catch (e) { console.log('Keys OK. (Could not save them to Keychain; you will be asked again next time.)'); }
+  } else console.log('Keys OK.');
+}
+async function creds() { if (!CREDS) throw new Error('not logged in'); return CREDS; }
 const sha256 = b => crypto.createHash('sha256').update(b).digest('hex');
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
 export function signV4({ method, url, headers, body, id, secret, region = 'auto', service = 's3', now = new Date() }) {
@@ -97,17 +122,20 @@ export function signV4({ method, url, headers, body, id, secret, region = 'auto'
   const sig = crypto.createHmac('sha256', kS).update(sts).digest('hex');
   return { ...lower, authorization: `AWS4-HMAC-SHA256 Credential=${id}/${scope}, SignedHeaders=${names.join(';')}, Signature=${sig}` };
 }
+async function rawPut(key, body, type, cache) {
+  const c = await creds(), url = `${KEYS.endpoint}/${KEYS.bucket}/${key}`;
+  const headers = signV4({ method: 'PUT', url, headers: { 'content-type': type, 'cache-control': cache }, body, id: c.id, secret: c.secret });
+  delete headers.host;
+  try { const r = await fetch(url, { method: 'PUT', headers, body }); return { ok: r.ok, status: r.status, body: r.ok ? '' : await r.text() }; }
+  catch (e) { return { ok: false, status: 0, body: String(e && e.cause || e) }; }
+}
 async function put(key, body, type = 'application/octet-stream', cache = 'public, max-age=31536000, immutable') {
   if (LOCAL) { const f = path.join(LOCAL, key); await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.writeFile(f, body); return; }
-  const c = await creds(), url = `${KEYS.endpoint}/${KEYS.bucket}/${key}`;
   for (let attempt = 1; ; attempt++) {
-    const headers = signV4({ method: 'PUT', url, headers: { 'content-type': type, 'cache-control': cache }, body, id: c.id, secret: c.secret });
-    delete headers.host;
-    const r = await fetch(url, { method: 'PUT', headers, body }).catch(e => ({ ok: false, status: 0, text: async () => String(e) }));
+    const r = await rawPut(key, body, type, cache);
     if (r.ok) return;
-    const t = await r.text();
-    if (r.status === 403 || r.status === 401) throw new Error('R2 refused the upload (' + r.status + '). Check the keys; to re-enter them, delete "seid-wedding R2" in Keychain Access.\n' + t.slice(0, 300));
-    if (attempt >= 4) throw new Error(`Upload failed for ${key}: ${r.status} ${t.slice(0, 300)}`);
+    if (r.status === 403 || r.status === 401) throw new Error('R2 refused the upload (' + r.status + '). Run this again to re-check the keys.\n' + r.body.slice(0, 300));
+    if (attempt >= 4) throw new Error(`Upload failed for ${key}: ${r.status} ${r.body.slice(0, 300)}`);
     await new Promise(res => setTimeout(res, 1000 * attempt));
   }
 }
@@ -225,6 +253,7 @@ async function syncVideo(dir, coll) {
 // ---------- go ----------
 async function main() {
   ensureFolders();
+  if (!LOCAL) await login();
   console.log(LOCAL ? `Writing encrypted files to ${LOCAL}` : `Uploading to R2 bucket ${KEYS.bucket}`);
   await syncPhotos('wedding photos', path.join(MEDIA, 'shared'), KEYS.collections.shared);
   await syncPhotos('guest photos', path.join(MEDIA, 'guestpix'), KEYS.collections.guestpix);
