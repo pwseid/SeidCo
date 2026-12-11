@@ -42,14 +42,18 @@ const personal = {};
 for (const x of guests.groups) {
   const i = web.groups.findIndex(g => g.label === x.label);
   if (i < 0) { console.error('guests.json: no group called "' + x.label + '" on the card; skipping it'); continue; }
-  const entry = { i, note: x.note || '', album: x.album || '', media: mkeys && mkeys.groups[x.label] || null };
-  const code = x.code.toLowerCase();
+  // one entry per thank-you card; every card of a group shares its spot in the painting and its photos
+  for (const card of (x.cards && x.cards.length ? x.cards : [{ code: x.code }])) {
+  const entry = { i, names: card.names || null, note: card.note || x.note || '', album: x.album || '', media: mkeys && mkeys.groups[x.label] || null };
+  const code = card.code.toLowerCase();
   const h = crypto.createHash('sha256').update('seid-thanks:' + code).digest('hex').slice(0, 32);
   const k = crypto.pbkdf2Sync(code, h, 150000, 32, 'sha256');
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', k, iv);
   const ct = Buffer.concat([c.update(JSON.stringify(entry), 'utf8'), c.final(), c.getAuthTag()]);
+  if (personal[h]) { console.error('guests.json: code ' + code + ' is used twice'); process.exit(1); }
   personal[h] = { iv: iv.toString('base64'), ct: ct.toString('base64') };
+  }
 }
 
 const data = {

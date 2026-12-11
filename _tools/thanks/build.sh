@@ -107,9 +107,11 @@ node -e '
   const fs = require("fs");
   const [guests, link, out] = process.argv.slice(1);
   const [base, hash] = link.split("#");
-  const rows = [["group", "code", "qr_link"]];
-  for (const g of JSON.parse(fs.readFileSync(guests, "utf8")).groups) rows.push([g.label, g.code, base + "?g=" + g.code + "#" + hash]);
-  rows.push(["(anyone, no personal greeting)", "", link]);
+  const rows = [["group", "code", "qr_link", "card"]];
+  for (const g of JSON.parse(fs.readFileSync(guests, "utf8")).groups)
+    for (const c of (g.cards && g.cards.length ? g.cards : [{ code: g.code, names: [g.label] }]))
+      rows.push([g.label, c.code, base + "?g=" + c.code + "#" + hash, c.names.join(", ")]);
+  rows.push(["(anyone, no personal greeting)", "", link, ""]);
   fs.writeFileSync(out, rows.map(r => r.map(v => "\"" + String(v).replace(/"/g, "\"\"") + "\"").join(",")).join("\n") + "\n");
 ' "$SRC/guests.json" "$LINK" "$SRC/build/qr-links.csv"
 
@@ -117,6 +119,6 @@ echo
 echo "Encrypted page written to thanks/index.html ($(wc -c < "$OUT_DIR/index.html" | tr -d " ") bytes)."
 echo "Next: git add thanks/index.html && git commit -m 'Update thank-you page' && git push"
 echo
-echo "Personal QR links for every group: $SRC/build/qr-links.csv (private)"
+echo "Personal QR links for every card: $SRC/build/qr-links.csv (private)"
 echo "General QR / auto-unlock link:"
 grep -Eo "https://[^ ]*#staticrypt_pwd=[^ ]*" "$TMP/staticrypt.log" | tail -1
