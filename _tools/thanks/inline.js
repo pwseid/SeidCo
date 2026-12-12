@@ -44,7 +44,7 @@ for (const x of guests.groups) {
   if (i < 0) { console.error('guests.json: no group called "' + x.label + '" on the card; skipping it'); continue; }
   // one entry per thank-you card; every card of a group shares its spot in the painting and its photos
   for (const card of (x.cards && x.cards.length ? x.cards : [{ code: x.code }])) {
-  const entry = { i, names: card.names || null, note: card.note || x.note || '', album: x.album || '', media: mkeys && mkeys.groups[x.label] || null };
+  const entry = { i, names: card.names || null, note: card.note || x.note || '', album: x.album || '', media: mkeys ? (card.photos ? [mkeys.groups[card.photos], mkeys.groups[x.label]].filter(Boolean) : mkeys.groups[x.label] || null) : null };
   const code = card.code.toLowerCase();
   const h = crypto.createHash('sha256').update('seid-thanks:' + code).digest('hex').slice(0, 32);
   const k = crypto.pbkdf2Sync(code, h, 150000, 32, 'sha256');
