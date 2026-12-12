@@ -177,6 +177,13 @@ im.save(sys.argv[2], 'JPEG', quality=${q})`, src, out]);
   return fs.readFileSync(out);
 }
 
+// Full resolution for downloads: a JPEG is kept exactly as it is; anything else (TIFF, HEIC, PNG…)
+// becomes a full-size JPEG at top quality (a 4K TIFF still: ~24 MB → ~2.5 MB, looks the same).
+function original(src, out) {
+  if (/\.jpe?g$/i.test(src)) return fs.readFileSync(src);
+  return resize(src, out, 100000, 95);
+}
+
 // ---------- state ----------
 const state = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) : {};
 const target = LOCAL ? 'local:' + LOCAL : 'r2';
@@ -196,7 +203,7 @@ async function syncPhotos(name, dir, coll, tabs) {
   let added = 0, removed = 0;
   for (const f of Object.keys(st)) if (!files.includes(f) || st[f].sig !== sig(path.join(dir, f))) {
     if (!files.includes(f) || st[f].sig !== sig(path.join(dir, f))) {
-      await del(`p/${coll.id}/${st[f].id}.t`); await del(`p/${coll.id}/${st[f].id}.f`);
+      await del(`p/${coll.id}/${st[f].id}.t`); await del(`p/${coll.id}/${st[f].id}.f`); if (st[f].o) await del(`p/${coll.id}/${st[f].id}.o`);
       delete st[f]; if (!files.includes(f)) removed++;
     }
   }
@@ -210,7 +217,17 @@ async function syncPhotos(name, dir, coll, tabs) {
     process.stdout.write(`\r  ${name}: ${added}/${todo.length} new`);
   });
   if (todo.length) process.stdout.write('\n');
-  const items = files.filter(f => st[f]).map(f => (f.includes('/') ? { f: st[f].id, s: f.split('/')[0] } : { f: st[f].id }));
+  // the full-resolution copy that "Save photo" downloads (photos uploaded before this existed get it now)
+  const noOrig = files.filter(f => st[f] && !st[f].o);
+  let og = 0;
+  await pool(noOrig, 3, async f => {
+    const src = path.join(dir, f), tmp = path.join(TMP, st[f].id);
+    await put(`p/${coll.id}/${st[f].id}.o`, seal(original(src, tmp + '-o.jpg'), coll.key));
+    st[f].o = 1; og++; save();
+    process.stdout.write(`\r  ${name}: full-resolution copies ${og}/${noOrig.length}`);
+  });
+  if (noOrig.length) process.stdout.write('\n');
+  const items = files.filter(f => st[f]).map(f => ({ f: st[f].id, ...(f.includes('/') ? { s: f.split('/')[0] } : {}), ...(st[f].o ? { o: 1 } : {}) }));
   await put(`m/${coll.id}`, seal(Buffer.from(JSON.stringify({ v: 1, items })), coll.key), 'application/octet-stream', 'no-cache');
   console.log(`  ${name}: ${items.length} photo${items.length === 1 ? '' : 's'}${added ? `, ${added} new` : ''}${removed ? `, ${removed} removed` : ''}`);
 }
