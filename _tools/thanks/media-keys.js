@@ -23,5 +23,7 @@ for (const c of ['shared', 'guestpix']) keys.collections[c] = keys.collections[c
 keys.collections.video = keys.collections.video || mk(16);  // HLS uses AES-128
 const guests = JSON.parse(fs.readFileSync(path.join(dir, 'guests.json'), 'utf8'));
 for (const g of guests.groups) keys.groups[g.label] = keys.groups[g.label] || mk();
+// a card with its own photo folder (cards[].photos = folder label) gets its own key too
+for (const g of guests.groups) for (const c of g.cards || []) if (c.photos) keys.groups[c.photos] = keys.groups[c.photos] || mk();
 fs.writeFileSync(file, JSON.stringify(keys, null, 2) + '\n');
 console.log('Media keys:', file, `(${Object.keys(keys.groups).length} groups)`);
