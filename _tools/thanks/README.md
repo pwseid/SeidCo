@@ -1,6 +1,6 @@
-# Private thank-you page (seid.co/thanks/)
+# Private thank-you page (seid.co/wedding/thanks/)
 
-`thanks/index.html` is a StatiCrypt v3 (AES-256) encrypted page. Every image, the font and
+`wedding/thanks/index.html` is a StatiCrypt v3 (AES-256) encrypted page. Every image, the font and
 all guest names are inlined inside the encrypted payload. The page source, the images and
 the password are never committed: they live in `_private/thank-you/`, which is gitignored.
 

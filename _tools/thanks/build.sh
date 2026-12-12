@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build + encrypt the private wedding thank-you page in one step.
 #
-#   _tools/thanks/build.sh              build, encrypt, write thanks/index.html, print the QR link
+#   _tools/thanks/build.sh              build, encrypt, write wedding/thanks/index.html, print the QR link
 #   _tools/thanks/build.sh --preview    build an UNENCRYPTED preview into _private/thank-you/build/ only
 #
 # Source: _private/thank-you/ (gitignored; override with THANKS_SRC=/some/folder):
@@ -21,8 +21,8 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="${THANKS_SRC:-$REPO/_private/thank-you}"
 SRC="$(cd "$SRC" && pwd)"
-URL="https://seid.co/thanks/"
-OUT_DIR="$REPO/thanks"
+URL="https://seid.co/wedding/thanks/"
+OUT_DIR="$REPO/wedding/thanks"
 STATICRYPT_VERSION="3.5.4"
 KEYCHAIN_SERVICE="seid.co thank-you page"
 PREVIEW=0; [ "${1:-}" = "--preview" ] && PREVIEW=1
@@ -116,8 +116,8 @@ node -e '
 ' "$SRC/guests.json" "$LINK" "$SRC/build/qr-links.csv"
 
 echo
-echo "Encrypted page written to thanks/index.html ($(wc -c < "$OUT_DIR/index.html" | tr -d " ") bytes)."
-echo "Next: git add thanks/index.html && git commit -m 'Update thank-you page' && git push"
+echo "Encrypted page written to wedding/thanks/index.html ($(wc -c < "$OUT_DIR/index.html" | tr -d " ") bytes)."
+echo "Next: git add wedding/thanks/index.html && git commit -m 'Update thank-you page' && git push"
 echo
 echo "Personal QR links for every card: $SRC/build/qr-links.csv (private)"
 echo "General QR / auto-unlock link:"
