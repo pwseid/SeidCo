@@ -52,5 +52,6 @@ password lock. The admin token that lists and downloads files stays in `media-ke
   in `media-keys.json`. Then rebuild the page so the box appears.
 - `Get guest uploads.command`: downloads new files into `media/guest-uploads/<who>/`
   (skips ones it already has). Copy the keepers into `media/guestpix/<tab>/` and run Upload photos.
+- `Link visits.command`: how often each card's link was opened; type a number to switch that link off (it then shows "This link isn't active anymore") or back on. The page asks the service on every visit and opens anyway if the service can't be reached. Visits without a card's own code are turned away unless `config.json` has `"generalLink": true`.
 - Local test: `wrangler dev` in `upload-worker/` with a `.dev.vars` holding UPLOAD_TOKEN and ADMIN_TOKEN,
   and `ALLOW_ORIGINS` including your local preview origin.

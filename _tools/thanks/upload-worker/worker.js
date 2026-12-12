@@ -9,9 +9,12 @@
 //     POST /mpu/complete {key,id,parts}
 //     POST /mpu/abort    {key,id}
 //     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (ntfy.sh)
+//     POST /open {g}                   the page asks on every visit: is this card's link on? (also counts it)
 //   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
 //     GET  /list?cursor=               what has been uploaded
 //     GET  /get?key=                   download one file
+//     GET  /links                      visits per card code, and which links are switched off
+//     POST /links/off {code,off}       switch one card's link off (or back on)
 //
 // Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
 const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
@@ -55,6 +58,10 @@ const typeOf = name => {
     mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm' })[e] || 'application/octet-stream';
 };
 // a multipart key must be one this service made (date/who/rnd-file), never an arbitrary path
+// link visits and switches live beside the uploads, under _links/ (never listed as uploads)
+const LINKS = '_links/';
+const codeOf = s => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 16) || '-';
+async function readJSON(env, key, dflt) { const o = await env.UP.get(key); return o ? o.json().catch(() => dflt) : dflt; }
 const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
 
 export default {
@@ -64,11 +71,28 @@ export default {
     const u = new URL(req.url), q = u.searchParams, path = u.pathname;
     try {
       // ----- Peter -----
+      if (path === '/links' || path === '/links/off') {
+        if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
+        if (path === '/links/off' && req.method === 'POST') {
+          const b = await req.json().catch(() => ({})), c = codeOf(b.code);
+          const off = new Set(await readJSON(env, LINKS + 'off.json', []));
+          b.off === false ? off.delete(c) : off.add(c);
+          await env.UP.put(LINKS + 'off.json', JSON.stringify([...off]));
+          return json({ ok: true, off: [...off] });
+        }
+        const opens = {}; let cursor;
+        do {
+          const r = await env.UP.list({ prefix: LINKS + 'opens/', cursor, limit: 1000 });
+          await Promise.all(r.objects.map(async o => { opens[o.key.slice((LINKS + 'opens/').length, -5)] = await readJSON(env, o.key, null); }));
+          cursor = r.truncated ? r.cursor : null;
+        } while (cursor);
+        return json({ opens, off: await readJSON(env, LINKS + 'off.json', []) });
+      }
       if (path === '/list' || path === '/get') {
         if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
         if (path === '/list') {
           const r = await env.UP.list({ cursor: q.get('cursor') || undefined, limit: 1000, include: ['customMetadata'] });
-          return json({ items: r.objects.map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, from: o.customMetadata?.from || '' })), cursor: r.truncated ? r.cursor : null });
+          return json({ items: r.objects.filter(o => !o.key.startsWith(LINKS)).map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, from: o.customMetadata?.from || '' })), cursor: r.truncated ? r.cursor : null });
         }
         const o = await env.UP.get(q.get('key') || '');
         if (!o) return json({ error: 'not found' }, 404);
@@ -77,6 +101,17 @@ export default {
 
       // ----- guests -----
       if (!same(bearer(req), env.UPLOAD_TOKEN)) return json({ error: 'not allowed' }, 401, h);
+      if (path === '/open' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({})), c = codeOf(b.g);
+        const off = (await readJSON(env, LINKS + 'off.json', [])).includes(c);
+        ctx.waitUntil((async () => {   // count the visit (a rare lost count is fine)
+          const k = LINKS + 'opens/' + c + '.json', now = new Date().toISOString();
+          const v = await readJSON(env, k, null) || { n: 0, first: now };
+          v.n++; v.last = now; if (off) v.blocked = (v.blocked || 0) + 1;
+          await env.UP.put(k, JSON.stringify(v));
+        })().catch(() => {}));
+        return json({ off }, 200, h);
+      }
       if (path === '/put' && req.method === 'POST') {
         const len = +req.headers.get('content-length') || 0;
         if (!len || len > MAX_PART) return json({ error: 'too big for one go' }, 413, h);
