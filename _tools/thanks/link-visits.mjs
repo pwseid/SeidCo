@@ -36,9 +36,17 @@ const rl = readline.createInterface({ input: process.stdin, output: process.stdo
 try {
   let rows = show(await get());
   for (;;) {
-    const a = (await rl.question('\nType a number to switch that link off or back on (or just press Return to finish): ').catch(() => '')).trim();
+    const a = (await rl.question('\nType a number to switch that link off or back on, r and a number (like r12) to reset its visits,\nor just press Return to finish: ').catch(() => '')).trim().toLowerCase();
     if (!a) break;
-    const r = rows[+a - 1]; if (!r) { console.log('No card with that number.'); continue; }
+    const reset = a.startsWith('r');
+    const r = rows[+a.replace(/^r\s*/, '') - 1]; if (!r) { console.log('No card with that number.'); continue; }
+    if (reset) {
+      const ok = (await rl.question(`Reset the visits for ${r.who}? Their next visit will notify you again. (y/n) `).catch(() => '')).trim().toLowerCase().startsWith('y');
+      if (!ok) continue;
+      const res = await fetch(api + '/links/reset', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ code: r.code }) });
+      console.log(res.ok ? `${r.who}: visits reset.` : `That didn't work (${res.status}${res.status === 401 ? '; run "Set up guest uploads" once to update the service' : ''}).`);
+      rows = show(await get()); continue;
+    }
     const yes = (await rl.question(`${r.off ? 'Switch back ON' : 'Switch OFF'} the link for ${r.who}? (y/n) `)).trim().toLowerCase().startsWith('y');
     if (!yes) continue;
     const res = await fetch(api + '/links/off', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ code: r.code, off: !r.off }) });
