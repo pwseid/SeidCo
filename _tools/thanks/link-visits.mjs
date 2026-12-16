@@ -17,7 +17,7 @@ for (const g of G.groups) for (const c of (g.cards && g.cards.length ? g.cards :
 const day = s => s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + new Date(s).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
 async function get() {
   const r = await fetch(api + '/links', { headers: auth });
-  if (!r.ok) throw new Error('the service answered ' + r.status + (r.status === 404 ? ' (run "Set up guest uploads" once to update it)' : ''));
+  if (!r.ok) throw new Error('the service answered ' + r.status + (r.status === 404 || r.status === 401 ? ' (run "Set up guest uploads" once to update it)' : ''));
   return r.json();
 }
 function show({ opens, off }) {
