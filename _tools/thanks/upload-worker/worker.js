@@ -16,6 +16,7 @@
 //     GET  /get?key=                   download one file
 //     GET  /links                      visits per card code, and which links are switched off
 //     POST /links/off {code,off}       switch one card's link off (or back on)
+//     POST /links/reset {code}         forget a card's visits (its next visit alerts Peter again)
 //
 // Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
 const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
@@ -72,8 +73,13 @@ export default {
     const u = new URL(req.url), q = u.searchParams, path = u.pathname;
     try {
       // ----- Peter -----
-      if (path === '/links' || path === '/links/off') {
+      if (path === '/links' || path === '/links/off' || path === '/links/reset') {
         if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
+        if (path === '/links/reset' && req.method === 'POST') {
+          const b = await req.json().catch(() => ({}));
+          await env.UP.delete(LINKS + 'opens/' + codeOf(b.code) + '.json');
+          return json({ ok: true });
+        }
         if (path === '/links/off' && req.method === 'POST') {
           const b = await req.json().catch(() => ({})), c = codeOf(b.code);
           const off = new Set(await readJSON(env, LINKS + 'off.json', []));
