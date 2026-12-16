@@ -9,7 +9,8 @@
 //     POST /mpu/complete {key,id,parts}
 //     POST /mpu/abort    {key,id}
 //     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (ntfy.sh)
-//     POST /open {g}                   the page asks on every visit: is this card's link on? (also counts it)
+//     POST /open {g,who}               the page asks on every visit: is this card's link on? (also counts it;
+//                                      the first visit of a card sends Peter a notification with its names)
 //   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
 //     GET  /list?cursor=               what has been uploaded
 //     GET  /get?key=                   download one file
@@ -104,11 +105,15 @@ export default {
       if (path === '/open' && req.method === 'POST') {
         const b = await req.json().catch(() => ({})), c = codeOf(b.g);
         const off = (await readJSON(env, LINKS + 'off.json', [])).includes(c);
+        const who = clean(b.who, 80);
         ctx.waitUntil((async () => {   // count the visit (a rare lost count is fine)
           const k = LINKS + 'opens/' + c + '.json', now = new Date().toISOString();
-          const v = await readJSON(env, k, null) || { n: 0, first: now };
-          v.n++; v.last = now; if (off) v.blocked = (v.blocked || 0) + 1;
+          const old = await readJSON(env, k, null), v = old || { n: 0, first: now };
+          v.n++; v.last = now; if (off) v.blocked = (v.blocked || 0) + 1; if (who) v.who = who;
           await env.UP.put(k, JSON.stringify(v));
+          // the first time a card's page is opened: one phone notification for Peter, with whose card it is
+          if (!old && who && !off && env.NTFY_TOPIC) await fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST',
+            headers: { title: 'Thank-you page opened', tags: 'envelope' }, body: `${who} opened their thank-you page.` });
         })().catch(() => {}));
         return json({ off }, 200, h);
       }
