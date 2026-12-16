@@ -8,7 +8,7 @@
 //     PUT  /mpu/part?key=&id=&n=       one part (≤ 90 MB; the page sends 50 MB parts)
 //     POST /mpu/complete {key,id,parts}
 //     POST /mpu/abort    {key,id}
-//     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (ntfy.sh)
+//     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (Bark or ntfy.sh)
 //     POST /open {g,who}               the page asks on every visit: is this card's link on? (also counts it;
 //                                      the first visit of a card sends Peter a notification with its names)
 //   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
@@ -18,7 +18,7 @@
 //     POST /links/off {code,off}       switch one card's link off (or back on)
 //     POST /links/reset {code}         forget a card's visits (its next visit alerts Peter again)
 //
-// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
+// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, BARK_KEY or NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
 const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
 const MAX_PART = 90 * 1024 ** 2;       // below the Workers 100 MB request-body limit
 const OK_EXT = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|dng|raw|cr2|cr3|nef|arw|mov|mp4|m4v|3gp|avi|mkv|webm|hevc)$/i;
@@ -64,6 +64,11 @@ const typeOf = name => {
 const LINKS = '_links/';
 const codeOf = s => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 16) || '-';
 async function readJSON(env, key, dflt) { const o = await env.UP.get(key); return o ? o.json().catch(() => dflt) : dflt; }
+// A phone notification for Peter: through Bark (iPhone app; secret BARK_KEY) if set, else ntfy.sh (NTFY_TOPIC).
+async function notify(env, title, body, tag) {
+  if (env.BARK_KEY) return fetch(`https://api.day.app/${encodeURIComponent(env.BARK_KEY)}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=wedding`);
+  if (env.NTFY_TOPIC) return fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST', headers: { title, tags: tag }, body });
+}
 const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
 
 export default {
@@ -118,8 +123,7 @@ export default {
           v.n++; v.last = now; if (off) v.blocked = (v.blocked || 0) + 1; if (who) v.who = who;
           await env.UP.put(k, JSON.stringify(v));
           // the first time a card's page is opened: one phone notification for Peter, with whose card it is
-          if (!old && who && !off && env.NTFY_TOPIC) await fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST',
-            headers: { title: 'Thank-you page opened', tags: 'envelope' }, body: `${who} opened their thank-you page.` });
+          if (!old && who && !off) await notify(env, 'Thank-you page opened', `${who} opened their thank-you page.`, 'envelope');
         })().catch(() => {}));
         return json({ off }, 200, h);
       }
@@ -163,11 +167,9 @@ export default {
         const b = await req.json().catch(() => ({}));
         const n = k => Math.max(0, Math.min(9999, +b[k] || 0));
         const p = n('photos'), v = n('videos');
-        if (env.NTFY_TOPIC && p + v > 0) {
+        if (p + v > 0) {
           const what = [p && `${p} photo${p === 1 ? '' : 's'}`, v && `${v} video${v === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
-          ctx.waitUntil(fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST',
-            headers: { title: 'New wedding photos', tags: 'camera' },
-            body: `${clean(b.from, 80) || 'Someone'} sent ${what}. Run "Get guest uploads" to see them.` }).catch(() => {}));
+          ctx.waitUntil(notify(env, 'New wedding photos', `${clean(b.from, 80) || 'Someone'} sent ${what}. Run "Get guest uploads" to see them.`, 'camera').catch(() => {}));
         }
         return json({ ok: true }, 200, h);
       }
