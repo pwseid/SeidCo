@@ -33,6 +33,9 @@ echo "== Setting its passwords =="
 node -p 'require("../media-keys.json").upload.token' | $W secret put UPLOAD_TOKEN
 node -p 'require("../media-keys.json").upload.admin' | $W secret put ADMIN_TOKEN
 node -p 'require("../media-keys.json").upload.ntfy' | $W secret put NTFY_TOPIC
+# phone alerts through the Bark iPhone app, when its key is in media-keys.json (upload.bark)
+BARK=$(node -p 'require("../media-keys.json").upload.bark || ""')
+if [ -n "$BARK" ]; then printf '%s' "$BARK" | $W secret put BARK_KEY; fi
 cd ..
 node -e 'const fs=require("fs");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));k.upload.url=process.argv[1];fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");' "$URL"
 
@@ -40,7 +43,11 @@ echo "== Checking it =="
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $(node -p 'require("./media-keys.json").upload.admin')" "$URL/list" || true)
 [ "$code" = 200 ] && echo "All set: $URL" || echo "The service answered $code; it can take a minute to start. Try \"Get guest uploads\" in a bit."
 echo
-echo "Phone notifications: install the free ntfy app (iPhone/Android), tap +, and subscribe to:"
-echo "  $(node -p 'require("./media-keys.json").upload.ntfy')"
-echo "(keep that name private; anyone who has it sees the notifications)"
+if [ -n "$(node -p 'require("./media-keys.json").upload.bark || ""')" ]; then
+  echo "Phone notifications go to the Bark app on your iPhone."
+else
+  echo "Phone notifications: install the free ntfy app (iPhone/Android), tap +, and subscribe to:"
+  echo "  $(node -p 'require("./media-keys.json").upload.ntfy')"
+  echo "(keep that name private; anyone who has it sees the notifications)"
+fi
 pause
