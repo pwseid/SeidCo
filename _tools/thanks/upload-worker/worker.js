@@ -16,6 +16,9 @@
 //   Peter and Summer (ADMIN_TOKEN, kept only in media-keys.json on Peter's Mac, or the dashboard
 //   password DASH_PASSWORD that the dashboard page at seid.co/wedding/inbox/ asks for):
 //     GET  /messages                   every note, newest first
+//     POST /messages/delete {id}       remove one note
+//     POST /uploads/delete {keys}      remove photos/videos guests sent
+//     GET  /cards  POST /cards {cards}  the list of cards (code, names, link), sent by "Set up guest uploads"
 //     GET  /list?cursor=               what has been uploaded
 //     GET  /get?key=                   download one file
 //     GET  /links                      visits per card code, and which links are switched off
@@ -96,6 +99,27 @@ export default {
     const u = new URL(req.url), q = u.searchParams, path = u.pathname;
     try {
       // ----- Peter -----
+      if (path === '/messages/delete' || path === '/uploads/delete' || path === '/cards') {
+        if (!await isAdmin(req, env)) return json({ error: 'not allowed' }, 401, h);
+        if (path === '/cards') {
+          if (req.method === 'POST') {
+            const b = await req.json().catch(() => ({}));
+            const cards = (Array.isArray(b.cards) ? b.cards : []).slice(0, 500).map(c => ({ code: codeOf(c.code), who: clean(c.who, 120), link: /^https:\/\/seid\.co\//.test(c.link || '') ? String(c.link).slice(0, 400) : '' }));
+            await env.UP.put('_cards.json', JSON.stringify(cards));
+            return json({ ok: true, n: cards.length }, 200, h);
+          }
+          return json({ cards: await readJSON(env, '_cards.json', []) }, 200, h);
+        }
+        const b = await req.json().catch(() => ({}));
+        if (path === '/messages/delete') {
+          if (!/^\d{13}-[a-z0-9]{6,16}$/.test(String(b.id || ''))) return json({ error: 'bad id' }, 400, h);
+          await env.UP.delete(MSGS + b.id + '.json');
+          return json({ ok: true }, 200, h);
+        }
+        const keys = (Array.isArray(b.keys) ? b.keys : []).map(String).filter(k => k && !k.startsWith('_')).slice(0, 1000);
+        if (keys.length) await env.UP.delete(keys);
+        return json({ ok: true, n: keys.length }, 200, h);
+      }
       if (path === '/messages' && req.method === 'GET') {
         if (!await isAdmin(req, env)) return json({ error: 'not allowed' }, 401, h);
         const out = []; let cursor;
@@ -147,6 +171,7 @@ export default {
       if (path === '/open' && req.method === 'POST') {
         const b = await req.json().catch(() => ({})), c = codeOf(b.g);
         const off = (await readJSON(env, LINKS + 'off.json', [])).includes(c);
+        if (b.peek) return json({ off }, 200, h);   // Summer & Peter looking from the inbox: not counted, no alert
         const who = clean(b.who, 80);
         ctx.waitUntil((async () => {   // count the visit (a rare lost count is fine)
           const k = LINKS + 'opens/' + c + '.json', now = new Date().toISOString();
