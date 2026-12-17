@@ -79,7 +79,7 @@ const data = {
 
 const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2'))); // only if the CSS asks for it
 // prelude.js opens the visitor's own entry (async), then runs the page
-const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n' + (fs.existsSync(p('src', 'upload.js')) ? read(p('src', 'upload.js')) : '') + '\n};\nwindow.__THANKS_GO__();';
+const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n' + (fs.existsSync(p('src', 'upload.js')) ? read(p('src', 'upload.js')) : '') + '\n' + (fs.existsSync(p('src', 'message.js')) ? read(p('src', 'message.js')) : '') + '\n};\nwindow.__THANKS_GO__();';
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 
 let html = read(p('src', 'index.html'));

@@ -11,14 +11,18 @@
 //     POST /done {from,photos,videos}  after a batch: one phone notification for Peter (Bark or ntfy.sh)
 //     POST /open {g,who}               the page asks on every visit: is this card's link on? (also counts it;
 //                                      the first visit of a card sends Peter a notification with its names)
-//   Peter (needs ADMIN_TOKEN, kept only in media-keys.json on his Mac):
+//     POST /message {id,g,who,text}    "Send us a note": kept under _msgs/ and sent to Peter's phone. The page
+//                                      makes the id, so a resend after a dropped connection is never doubled.
+//   Peter and Summer (ADMIN_TOKEN, kept only in media-keys.json on Peter's Mac, or the dashboard
+//   password DASH_PASSWORD that the dashboard page at seid.co/wedding/inbox/ asks for):
+//     GET  /messages                   every note, newest first
 //     GET  /list?cursor=               what has been uploaded
 //     GET  /get?key=                   download one file
 //     GET  /links                      visits per card code, and which links are switched off
 //     POST /links/off {code,off}       switch one card's link off (or back on)
 //     POST /links/reset {code}         forget a card's visits (its next visit alerts Peter again)
 //
-// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, BARK_KEY or NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
+// Secrets: UPLOAD_TOKEN, ADMIN_TOKEN, DASH_PASSWORD, BARK_KEY or NTFY_TOPIC (optional; wrangler secret put). Bucket binding: UP.
 const MAX_FILE = 5 * 1024 ** 3;        // 5 GB per file (R2 multipart: up to 10,000 parts)
 const MAX_PART = 90 * 1024 ** 2;       // below the Workers 100 MB request-body limit
 const OK_EXT = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|dng|raw|cr2|cr3|nef|arw|mov|mp4|m4v|3gp|avi|mkv|webm|hevc)$/i;
@@ -69,6 +73,20 @@ async function notify(env, title, body, tag) {
   if (env.BARK_KEY) return fetch(`https://api.day.app/${encodeURIComponent(env.BARK_KEY)}/${encodeURIComponent(title)}/${encodeURIComponent(body)}?group=wedding`);
   if (env.NTFY_TOPIC) return fetch('https://ntfy.sh/' + env.NTFY_TOPIC, { method: 'POST', headers: { title, tags: tag }, body });
 }
+// Peter's Mac (ADMIN_TOKEN) or the dashboard (DASH_PASSWORD). Wrong passwords are slowed down and, past
+// 40 in an hour, the dashboard password stops working for the rest of that hour.
+const MSGS = '_msgs/';
+async function isAdmin(req, env) {
+  const t = bearer(req);
+  if (same(t, env.ADMIN_TOKEN)) return true;
+  if (!env.DASH_PASSWORD || !t) return false;
+  const k = '_auth/fails-' + new Date().toISOString().slice(0, 13) + '.json';
+  const fails = await readJSON(env, k, 0);
+  if (fails < 40 && same(t, env.DASH_PASSWORD)) return true;
+  await env.UP.put(k, JSON.stringify(fails + 1));
+  await new Promise(r => setTimeout(r, 600));
+  return false;
+}
 const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
 
 export default {
@@ -78,19 +96,30 @@ export default {
     const u = new URL(req.url), q = u.searchParams, path = u.pathname;
     try {
       // ----- Peter -----
+      if (path === '/messages' && req.method === 'GET') {
+        if (!await isAdmin(req, env)) return json({ error: 'not allowed' }, 401, h);
+        const out = []; let cursor;
+        do {
+          const r = await env.UP.list({ prefix: MSGS, cursor, limit: 1000 });
+          await Promise.all(r.objects.map(async o => { const m = await readJSON(env, o.key, null); if (m) out.push(m); }));
+          cursor = r.truncated ? r.cursor : null;
+        } while (cursor);
+        out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+        return json({ messages: out }, 200, h);
+      }
       if (path === '/links' || path === '/links/off' || path === '/links/reset') {
-        if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
+        if (!await isAdmin(req, env)) return json({ error: 'not allowed' }, 401, h);
         if (path === '/links/reset' && req.method === 'POST') {
           const b = await req.json().catch(() => ({}));
           await env.UP.delete(LINKS + 'opens/' + codeOf(b.code) + '.json');
-          return json({ ok: true });
+          return json({ ok: true }, 200, h);
         }
         if (path === '/links/off' && req.method === 'POST') {
           const b = await req.json().catch(() => ({})), c = codeOf(b.code);
           const off = new Set(await readJSON(env, LINKS + 'off.json', []));
           b.off === false ? off.delete(c) : off.add(c);
           await env.UP.put(LINKS + 'off.json', JSON.stringify([...off]));
-          return json({ ok: true, off: [...off] });
+          return json({ ok: true, off: [...off] }, 200, h);
         }
         const opens = {}; let cursor;
         do {
@@ -98,17 +127,19 @@ export default {
           await Promise.all(r.objects.map(async o => { opens[o.key.slice((LINKS + 'opens/').length, -5)] = await readJSON(env, o.key, null); }));
           cursor = r.truncated ? r.cursor : null;
         } while (cursor);
-        return json({ opens, off: await readJSON(env, LINKS + 'off.json', []) });
+        return json({ opens, off: await readJSON(env, LINKS + 'off.json', []) }, 200, h);
       }
       if (path === '/list' || path === '/get') {
-        if (!same(bearer(req), env.ADMIN_TOKEN)) return json({ error: 'not allowed' }, 401);
+        if (!await isAdmin(req, env)) return json({ error: 'not allowed' }, 401, h);
         if (path === '/list') {
           const r = await env.UP.list({ cursor: q.get('cursor') || undefined, limit: 1000, include: ['customMetadata'] });
-          return json({ items: r.objects.filter(o => !o.key.startsWith(LINKS)).map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, from: o.customMetadata?.from || '' })), cursor: r.truncated ? r.cursor : null });
+          return json({ items: r.objects.filter(o => !o.key.startsWith('_')).map(o => ({ key: o.key, size: o.size, uploaded: o.uploaded, from: o.customMetadata?.from || '' })), cursor: r.truncated ? r.cursor : null }, 200, h);
         }
-        const o = await env.UP.get(q.get('key') || '');
-        if (!o) return json({ error: 'not found' }, 404);
-        return new Response(o.body, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(o.size) } });
+        const key = q.get('key') || '';
+        if (key.startsWith('_')) return json({ error: 'not found' }, 404, h);
+        const o = await env.UP.get(key);
+        if (!o) return json({ error: 'not found' }, 404, h);
+        return new Response(o.body, { headers: { ...h, 'content-type': q.get('view') ? typeOf(key) : 'application/octet-stream', 'content-length': String(o.size) } });
       }
 
       // ----- guests -----
@@ -126,6 +157,17 @@ export default {
           if (!old && who && !off) await notify(env, 'Thank-you page opened', `${who} opened their thank-you page.`, 'envelope');
         })().catch(() => {}));
         return json({ off }, 200, h);
+      }
+      if (path === '/message' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const id = String(b.id || ''), text = String(b.text || '').replace(/\r\n?/g, '\n').trim().slice(0, 5000);
+        if (!/^\d{13}-[a-z0-9]{6,16}$/.test(id) || !text) return json({ error: 'bad message' }, 400, h);
+        const k = MSGS + id + '.json';
+        if (await env.UP.head(k)) return json({ ok: true }, 200, h);   // already have it (a resend)
+        const who = clean(b.who, 120) || 'Someone';
+        await env.UP.put(k, JSON.stringify({ id, at: new Date().toISOString(), g: codeOf(b.g), who, text }));
+        ctx.waitUntil(notify(env, `Note from ${who}`, text.length > 400 ? text.slice(0, 400) + '…' : text, 'love_letter').catch(() => {}));
+        return json({ ok: true }, 200, h);
       }
       if (path === '/put' && req.method === 'POST') {
         const len = +req.headers.get('content-length') || 0;

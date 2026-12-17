@@ -36,6 +36,25 @@ node -p 'require("../media-keys.json").upload.ntfy' | $W secret put NTFY_TOPIC
 # phone alerts through the Bark iPhone app, when its key is in media-keys.json (upload.bark)
 BARK=$(node -p 'require("../media-keys.json").upload.bark || ""')
 if [ -n "$BARK" ]; then printf '%s' "$BARK" | $W secret put BARK_KEY; fi
+# the password for the wedding inbox (seid.co/wedding/inbox/): chosen once here, kept in this Mac's Keychain
+INBOX_KC="seid.co wedding inbox"
+INBOX_PW=$(security find-generic-password -s "$INBOX_KC" -w 2>/dev/null || true)
+if [ -z "$INBOX_PW" ]; then
+  echo
+  echo "== Choose a password for your wedding inbox (seid.co/wedding/inbox/) =="
+  echo "   You and Summer type it once on each phone. At least 10 characters. It isn't shown as you type."
+  while :; do
+    read -rsp "   Password: " INBOX_PW; echo
+    read -rsp "   Same again: " INBOX_PW2; echo
+    if [ "$INBOX_PW" != "$INBOX_PW2" ]; then echo "   Those didn't match. Try again."; continue; fi
+    if [ ${#INBOX_PW} -lt 10 ]; then echo "   Please use at least 10 characters."; continue; fi
+    break
+  done
+  security add-generic-password -U -s "$INBOX_KC" -a inbox -w "$INBOX_PW"
+  echo "   Saved in your Keychain as \"$INBOX_KC\"."
+fi
+printf '%s' "$INBOX_PW" | $W secret put DASH_PASSWORD
+unset INBOX_PW INBOX_PW2
 cd ..
 node -e 'const fs=require("fs");const k=JSON.parse(fs.readFileSync("media-keys.json","utf8"));k.upload.url=process.argv[1];fs.writeFileSync("media-keys.json",JSON.stringify(k,null,2)+"\n");' "$URL"
 
@@ -50,4 +69,5 @@ else
   echo "  $(node -p 'require("./media-keys.json").upload.ntfy')"
   echo "(keep that name private; anyone who has it sees the notifications)"
 fi
+echo "Wedding inbox (notes, page visits, photos sent): https://seid.co/wedding/inbox/"
 pause

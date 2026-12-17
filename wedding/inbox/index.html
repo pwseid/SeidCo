@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wedding inbox">
+<meta name="theme-color" content="#fbf4ec">
+<title>Wedding inbox</title>
+<!-- Summer & Peter's private wedding inbox: guests' notes, who opened their thank-you page, and the photos guests sent.
+     Nothing private is in this file: everything is fetched from the upload service after the password is entered. -->
+<style>
+  :root { --cream: #fbf4ec; --ink: #2b2a33; --ink-soft: #6c6478; --navy: #24345e; --line: rgba(36,52,94,.12);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--cream); color: var(--ink); font-family: var(--serif); -webkit-text-size-adjust: 100%; }
+  button, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 40px); }
+  h1 { margin: 0; font-weight: 400; font-style: italic; color: var(--navy); font-size: 30px; }
+  .sub { margin: 2px 0 0; color: var(--ink-soft); font-style: italic; }
+  /* sign in */
+  #login { min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  #login input { width: min(320px, 90vw); padding: 12px 16px; border: 1px solid rgba(36,52,94,.3); border-radius: 12px; background: #fff; font-size: 16px; text-align: center; }
+  .btn { padding: 9px 24px; border: 1px solid rgba(36,52,94,.45); border-radius: 999px; background: #fff; color: var(--navy); letter-spacing: .12em; text-transform: uppercase; font-size: 13px; cursor: pointer; }
+  .err { min-height: 1.3em; margin: 0; color: #9a3b2a; font-style: italic; }
+  /* top */
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .tools { display: flex; gap: 14px; font-size: 14px; }
+  .link { padding: 0; border: 0; background: none; color: var(--ink-soft); font-style: italic; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(108,100,120,.4); }
+  nav { display: flex; gap: 8px; margin: 18px 0 6px; overflow-x: auto; scrollbar-width: none; }
+  nav button { flex: 0 0 auto; padding: 7px 16px; border: 1px solid rgba(36,52,94,.25); border-radius: 999px; background: transparent; color: var(--navy); cursor: pointer; }
+  nav button[aria-selected=true] { background: var(--navy); border-color: var(--navy); color: #fff; }
+  nav small { opacity: .7; margin-left: 4px; font-family: var(--sans); font-size: 12px; }
+  .empty { margin: 30px 0; text-align: center; color: var(--ink-soft); font-style: italic; }
+  .meta { color: var(--ink-soft); font-family: var(--sans); font-size: 12.5px; }
+  /* notes */
+  .note { margin: 14px 0; padding: 16px 18px; background: #fff; border-radius: 14px; box-shadow: 0 1px 2px rgba(60,40,30,.08), 0 8px 20px -14px rgba(60,40,30,.35); }
+  .note h3 { margin: 0 0 6px; font-weight: 400; font-style: italic; color: var(--navy); font-size: 19px; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .note p { margin: 0; white-space: pre-wrap; line-height: 1.5; font-size: 17px; overflow-wrap: anywhere; }
+  .new { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--navy); vertical-align: 2px; }
+  /* visits */
+  .sum { margin: 12px 0 4px; font-style: italic; color: var(--navy); }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 10px 4px; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+  td.n { text-align: right; font-family: var(--sans); font-size: 14px; color: var(--navy); white-space: nowrap; }
+  td.w { font-size: 17px; }
+  td.d { text-align: right; white-space: nowrap; }
+  .off { margin-left: 6px; padding: 1px 7px; border: 1px solid rgba(36,52,94,.3); border-radius: 999px; font-family: var(--sans); font-size: 11px; color: var(--ink-soft); }
+  /* photos sent */
+  .who { margin: 22px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .who h3 { margin: 0; font-weight: 400; font-style: italic; color: var(--navy); font-size: 19px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  @media (min-width: 560px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+  .cell { position: relative; aspect-ratio: 1; border: 0; padding: 0; background: #ead9cb; overflow: hidden; cursor: zoom-in; border-radius: 2px; }
+  .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cell span { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--sans); font-size: 12px; color: var(--navy); text-transform: uppercase; letter-spacing: .1em; }
+  .more { margin-top: 8px; }
+  #view { position: fixed; inset: 0; z-index: 9; background: rgba(15,15,20,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 50px 10px 70px; }
+  #view img, #view video { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #view .bar { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 16px); display: flex; justify-content: center; gap: 12px; }
+  #view .btn { background: rgba(255,255,255,.95); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form id="login" hidden>
+    <h1>Wedding inbox</h1>
+    <p class="sub">For Summer &amp; Peter</p>
+    <input type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+    <button class="btn" type="submit">Open</button>
+    <p class="err" aria-live="polite"></p>
+  </form>
+
+  <main id="app" hidden>
+    <header>
+      <div><h1>Wedding inbox</h1><p class="sub" id="when"></p></div>
+      <div class="tools"><button class="link" id="refresh" type="button">Refresh</button><button class="link" id="out" type="button">Sign out</button></div>
+    </header>
+    <nav role="tablist">
+      <button type="button" role="tab" data-t="notes">Notes<small id="c-notes"></small></button>
+      <button type="button" role="tab" data-t="visits">Page visits<small id="c-visits"></small></button>
+      <button type="button" role="tab" data-t="photos">Photos sent<small id="c-photos"></small></button>
+    </nav>
+    <section id="notes" role="tabpanel"></section>
+    <section id="visits" role="tabpanel" hidden></section>
+    <section id="photos" role="tabpanel" hidden></section>
+  </main>
+</div>
+<div id="view" hidden><div class="bar"><a class="btn" id="save" download>Save</a><button class="btn" id="close" type="button">Close</button></div></div>
+
+<script>
+(() => {
+  'use strict';
+  const API = 'https://seid-wedding-uploads.pwseid.workers.dev';
+  const $ = s => document.querySelector(s);
+  const PW = 'wedding-inbox-pw', SEEN = 'wedding-inbox-seen';
+  let pw = ''; try { pw = localStorage.getItem(PW) || ''; } catch (e) {}
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const when = s => { if (!s) return ''; const d = new Date(s), now = new Date();
+    const day = d.toDateString() === now.toDateString() ? 'Today' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+    return day + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+
+  async function api(path, as) {
+    const r = await fetch(API + path, { headers: { authorization: 'Bearer ' + pw }, cache: 'no-store' });
+    if (r.status === 401) throw Object.assign(new Error('password'), { auth: true });
+    if (!r.ok) throw new Error('The service answered ' + r.status);
+    return as === 'blob' ? r.blob() : r.json();
+  }
+
+  // ----- sign in -----
+  const login = $('#login'), app = $('#app');
+  login.onsubmit = async e => {
+    e.preventDefault(); pw = login.querySelector('input').value; login.querySelector('.err').textContent = '';
+    try { await api('/messages'); try { localStorage.setItem(PW, pw); } catch (e) {} start(); }
+    catch (er) { login.querySelector('.err').textContent = er.auth ? 'That password didn’t work.' : 'Couldn’t reach the service. Try again in a moment.'; }
+  };
+  $('#out').onclick = () => { try { localStorage.removeItem(PW); } catch (e) {} pw = ''; app.hidden = true; login.hidden = false; login.querySelector('input').value = ''; };
+
+  // ----- tabs -----
+  const tabs = [...document.querySelectorAll('nav button')];
+  const show = t => { tabs.forEach(b => b.setAttribute('aria-selected', b.dataset.t === t)); ['notes', 'visits', 'photos'].forEach(id => { $('#' + id).hidden = id !== t; }); };
+  tabs.forEach(b => b.onclick = () => show(b.dataset.t));
+
+  // ----- notes -----
+  async function notes() {
+    const { messages } = await api('/messages');
+    let seen = ''; try { seen = localStorage.getItem(SEEN) || ''; } catch (e) {}
+    $('#c-notes').textContent = messages.length || '';
+    $('#notes').innerHTML = messages.length ? messages.map(m => `<article class="note"><h3><span>${m.at > seen && seen ? '<i class="new" title="New"></i>' : ''}${esc(m.who)}</span><span class="meta">${esc(when(m.at))}</span></h3><p>${esc(m.text)}</p></article>`).join('')
+      : '<p class="empty">No notes yet.</p>';
+    if (messages[0]) try { localStorage.setItem(SEEN, messages[0].at); } catch (e) {}
+  }
+
+  // ----- page visits -----
+  async function visits() {
+    const { opens, off } = await api('/links');
+    const rows = Object.entries(opens).filter(([c, v]) => v && c !== '-').map(([c, v]) => ({ c, ...v })).sort((a, b) => String(b.last).localeCompare(String(a.last)));
+    const anon = (opens['-'] || {}).n || 0;
+    $('#c-visits').textContent = rows.length || '';
+    $('#visits').innerHTML = (rows.length ? `<p class="sum">${rows.length} card${rows.length === 1 ? '' : 's'} opened so far</p><table>` +
+      rows.map(r => `<tr><td class="w">${esc(r.who || 'Card ' + r.c)}${off.includes(r.c) ? '<span class="off">switched off</span>' : ''}</td><td class="n">${r.n}×</td><td class="d meta">${esc(when(r.last))}</td></tr>`).join('') + '</table>'
+      : '<p class="empty">Nobody has opened their page yet.</p>') + (anon ? `<p class="meta" style="margin-top:14px">${anon} visit${anon === 1 ? '' : 's'} without a card's own code.</p>` : '');
+  }
+
+  // ----- photos guests sent -----
+  const IMG = /\.(jpe?g|png|gif|webp|heic|heif)$/i, VID = /\.(mov|mp4|m4v|webm|3gp)$/i;
+  const thumbs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.target._load) { const f = e.target._load; e.target._load = null; thumbs.unobserve(e.target); f(); } }), { rootMargin: '400px' });
+  async function photos() {
+    let items = [], cursor = '';
+    do { const r = await api('/list' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')); items = items.concat(r.items); cursor = r.cursor; } while (cursor);
+    const by = new Map();
+    items.sort((a, b) => String(b.uploaded).localeCompare(String(a.uploaded))).forEach(it => { const w = it.from || it.key.split('/')[1] || 'Someone'; if (!by.has(w)) by.set(w, []); by.get(w).push(it); });
+    $('#c-photos').textContent = items.length || '';
+    const box = $('#photos'); box.textContent = '';
+    if (!items.length) { box.innerHTML = '<p class="empty">No photos yet.</p>'; return; }
+    for (const [w, list] of by) {
+      const v = list.filter(x => VID.test(x.key)).length, p = list.length - v;
+      const head = document.createElement('div'); head.className = 'who';
+      head.innerHTML = `<h3>${esc(w)}</h3><span class="meta">${[p && p + ' photo' + (p === 1 ? '' : 's'), v && v + ' video' + (v === 1 ? '' : 's')].filter(Boolean).join(', ')} · ${esc(when(list[0].uploaded))}</span>`;
+      const grid = document.createElement('div'); grid.className = 'grid';
+      const add = (from, to) => list.slice(from, to).forEach(it => {
+        const c = document.createElement('button'); c.type = 'button'; c.className = 'cell';
+        if (IMG.test(it.key)) c._load = () => api('/get?view=1&key=' + encodeURIComponent(it.key), 'blob').then(b => { c._url = URL.createObjectURL(b); const im = new Image(); im.alt = ''; im.onerror = () => { im.remove(); c.innerHTML = '<span>photo</span>'; }; im.src = c._url; c.appendChild(im); }).catch(() => { c.innerHTML = '<span>photo</span>'; });
+        else c.innerHTML = `<span>${VID.test(it.key) ? 'video' : 'file'}</span>`;
+        c.onclick = () => open(it, c);
+        if (c._load) thumbs.observe(c);
+        grid.appendChild(c);
+      });
+      add(0, 12);
+      box.append(head, grid);
+      if (list.length > 12) { const m = document.createElement('button'); m.className = 'link more'; m.type = 'button'; m.textContent = `Show all ${list.length}`; m.onclick = () => { m.remove(); add(12, list.length); }; box.appendChild(m); }
+    }
+  }
+  const V = $('#view');
+  async function open(it, c) {
+    V.hidden = false; [...V.querySelectorAll('img,video')].forEach(x => x.remove());
+    const url = c._url || URL.createObjectURL(await api('/get?view=1&key=' + encodeURIComponent(it.key), 'blob').catch(() => new Blob()));
+    c._url = url;
+    const el = VID.test(it.key) ? Object.assign(document.createElement('video'), { controls: true, playsInline: true, src: url }) : Object.assign(new Image(), { src: url, alt: '' });
+    V.prepend(el); const s = $('#save'); s.href = url; s.download = it.key.split('/').pop().replace(/^[a-z2-9]{6}-/, '');
+  }
+  $('#close').onclick = () => { V.hidden = true; [...V.querySelectorAll('video')].forEach(v => v.pause()); };
+
+  // ----- load -----
+  async function start() {
+    login.hidden = true; app.hidden = false;
+    $('#when').textContent = 'Updated ' + when(new Date().toISOString()).replace('Today, ', '');
+    const r = await Promise.allSettled([notes(), visits(), photos()]);
+    const bad = r.find(x => x.status === 'rejected');
+    if (bad && bad.reason.auth) return $('#out').onclick();
+    if (bad) $('#when').textContent = 'Some parts couldn’t load. Tap Refresh.';
+  }
+  $('#refresh').onclick = start;
+  show('notes');
+  if (pw) start(); else login.hidden = false;
+})();
+</script>
+</body>
+</html>
