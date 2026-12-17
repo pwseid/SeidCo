@@ -7,6 +7,7 @@
 // Sort files into media/:
 //   shared/            general wedding photos (everyone with the page sees them)
 //   guestpix/          copies of the GuestPix photos (everyone)
+//   honeymoon/<n place>/  honeymoon postcards, one folder per stop in order ("1 Venice"); "main …" = the front
 //   video/             the wedding video(s)
 //   groups/<names>/    photos for one group only (only their personal QR link can open them)
 // Run it again whenever you add or remove files: it only uploads what changed, and the page
@@ -34,6 +35,9 @@ const STATE_FILE = path.join(MEDIA, '.upload-state.json');
 const PHOTO_EXT = /\.(jpe?g|png|heic|heif|tiff?|webp)$/i;
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|avi)$/i;
 const FULL = 2400, THUMB = 520;
+// The honeymoon postcards use the shared photos' key under their own id (worked out the same way here
+// and in the page build, so media-keys.json needs no new entry).
+const honeymoonColl = () => KEYS.collections.honeymoon || { id: crypto.createHash('sha256').update('honeymoon:' + KEYS.collections.shared.id).digest('hex').slice(0, 24), key: KEYS.collections.shared.key };
 const has = cmd => spawnSync('which', [cmd]).status === 0;
 
 // ---------- folders ----------
@@ -44,7 +48,7 @@ const folderName = label => {
 // Guest photos can be sorted into these tabs (subfolders of media/guestpix); anything left loose shows under "All".
 const GUEST_TABS = ['Welcome Meetup', 'Wedding Day', 'Boat Cruise'];
 function ensureFolders() {
-  for (const d of ['shared', 'guestpix', 'video', 'groups']) fs.mkdirSync(path.join(MEDIA, d), { recursive: true });
+  for (const d of ['shared', 'guestpix', 'video', 'groups', 'honeymoon']) fs.mkdirSync(path.join(MEDIA, d), { recursive: true });
   for (const t of GUEST_TABS) fs.mkdirSync(path.join(MEDIA, 'guestpix', t), { recursive: true });
   for (const label of Object.keys(KEYS.groups)) fs.mkdirSync(path.join(MEDIA, 'groups', folderName(label)), { recursive: true });
 }
@@ -227,7 +231,7 @@ async function syncPhotos(name, dir, coll, tabs) {
     process.stdout.write(`\r  ${name}: full-resolution copies ${og}/${noOrig.length}`);
   });
   if (noOrig.length) process.stdout.write('\n');
-  const items = files.filter(f => st[f]).map(f => ({ f: st[f].id, ...(f.includes('/') ? { s: f.split('/')[0] } : {}), ...(st[f].o ? { o: 1 } : {}) }));
+  const items = files.filter(f => st[f]).map(f => ({ f: st[f].id, ...(f.includes('/') ? { s: f.split('/')[0] } : {}), ...(st[f].o ? { o: 1 } : {}), ...(/^main\b/i.test(path.basename(f)) ? { m: 1 } : {}) }));
   await put(`m/${coll.id}`, seal(Buffer.from(JSON.stringify({ v: 1, items })), coll.key), 'application/octet-stream', 'no-cache');
   console.log(`  ${name}: ${items.length} photo${items.length === 1 ? '' : 's'}${added ? `, ${added} new` : ''}${removed ? `, ${removed} removed` : ''}`);
 }
@@ -289,6 +293,8 @@ async function main() {
   console.log(LOCAL ? `Writing encrypted files to ${LOCAL}` : `Uploading to R2 bucket ${KEYS.bucket}`);
   await syncPhotos('wedding photos', path.join(MEDIA, 'shared'), KEYS.collections.shared);
   await syncPhotos('guest photos', path.join(MEDIA, 'guestpix'), KEYS.collections.guestpix, GUEST_TABS);
+  // honeymoon postcards: one subfolder per stop ("1 Venice", "2 Alta Badia"…); a file named "main …" is the postcard front
+  await syncPhotos('honeymoon', path.join(MEDIA, 'honeymoon'), honeymoonColl(), []);
   for (const [label, coll] of Object.entries(KEYS.groups)) {
     const dir = path.join(MEDIA, 'groups', folderName(label));
     if (listFiles(dir, PHOTO_EXT).length || (S[coll.id] && Object.keys(S[coll.id]).length)) await syncPhotos(folderName(label), dir, coll);

@@ -59,7 +59,9 @@ for (const x of guests.groups) {
 const data = {
   config,
   personal,
-  media: mkeys ? { base: mkeys.base, shared: mkeys.collections.shared, guestpix: mkeys.collections.guestpix, video: mkeys.collections.video } : null,
+  media: mkeys ? { base: mkeys.base, shared: mkeys.collections.shared, guestpix: mkeys.collections.guestpix, video: mkeys.collections.video,
+    // same rule as media-upload.mjs: the shared key under its own id
+    honeymoon: mkeys.collections.honeymoon || { id: crypto.createHash('sha256').update('honeymoon:' + mkeys.collections.shared.id).digest('hex').slice(0, 24), key: mkeys.collections.shared.key } } : null,
   // guest uploads: only the address and the guests' token (never the admin token, which stays on the Mac)
   upload: mkeys && mkeys.upload && mkeys.upload.url ? { url: mkeys.upload.url, token: mkeys.upload.token } : null,
   card: { w: web.width, h: web.height, bg: dataUrl(p('web', web.background)) },
