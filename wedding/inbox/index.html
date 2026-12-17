@@ -49,6 +49,10 @@
   td.n { text-align: right; font-family: var(--sans); font-size: 14px; color: var(--navy); white-space: nowrap; }
   td.w { font-size: 17px; }
   td.d { text-align: right; white-space: nowrap; }
+  .acts { display: flex; gap: 12px; justify-content: flex-end; margin-top: 2px; font-size: 14px; }
+  td.w .meta { display: block; margin-top: 2px; }
+  .note .acts { margin-top: 10px; }
+  .dim td.w { color: var(--ink-soft); }
   .off { margin-left: 6px; padding: 1px 7px; border: 1px solid rgba(36,52,94,.3); border-radius: 999px; font-family: var(--sans); font-size: 11px; color: var(--ink-soft); }
   /* photos sent */
   .who { margin: 22px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -90,7 +94,7 @@
     <section id="photos" role="tabpanel" hidden></section>
   </main>
 </div>
-<div id="view" hidden><div class="bar"><a class="btn" id="save" download>Save</a><button class="btn" id="close" type="button">Close</button></div></div>
+<div id="view" hidden><div class="bar"><a class="btn" id="save" download>Save</a><button class="btn" id="del" type="button">Delete</button><button class="btn" id="close" type="button">Close</button></div></div>
 
 <script>
 (() => {
@@ -111,6 +115,13 @@
     return as === 'blob' ? r.blob() : r.json();
   }
 
+  async function post(path, body) {
+    const r = await fetch(API + path, { method: 'POST', headers: { authorization: 'Bearer ' + pw, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('The service answered ' + r.status);
+    return r.json();
+  }
+  const act = async (label, fn) => { try { await fn(); } catch (e) { alert(label + ' didn’t work: ' + e.message); } };
+
   // ----- sign in -----
   const login = $('#login'), app = $('#app');
   login.onsubmit = async e => {
@@ -130,20 +141,34 @@
     const { messages } = await api('/messages');
     let seen = ''; try { seen = localStorage.getItem(SEEN) || ''; } catch (e) {}
     $('#c-notes').textContent = messages.length || '';
-    $('#notes').innerHTML = messages.length ? messages.map(m => `<article class="note"><h3><span>${m.at > seen && seen ? '<i class="new" title="New"></i>' : ''}${esc(m.who)}</span><span class="meta">${esc(when(m.at))}</span></h3><p>${esc(m.text)}</p></article>`).join('')
+    $('#notes').innerHTML = messages.length ? messages.map(m => `<article class="note"><h3><span>${m.at > seen && seen ? '<i class="new" title="New"></i>' : ''}${esc(m.who)}</span><span class="meta">${esc(when(m.at))}</span></h3><p>${esc(m.text)}</p><div class="acts"><button class="link" type="button" data-del="${esc(m.id)}">Delete</button></div></article>`).join('')
       : '<p class="empty">No notes yet.</p>';
+    $('#notes').querySelectorAll('[data-del]').forEach(b => b.onclick = () => confirm('Delete this note? This can’t be undone.') && act('Deleting', async () => { await post('/messages/delete', { id: b.dataset.del }); await notes(); }));
     if (messages[0]) try { localStorage.setItem(SEEN, messages[0].at); } catch (e) {}
   }
 
   // ----- page visits -----
+  // every card (from the list "Set up guest uploads" sends), opened ones first
+  const peekLink = l => l ? l.replace(/^([^#]*)/, m => m + (m.includes('?') ? '&' : '?') + 'peek=1') : '';
   async function visits() {
-    const { opens, off } = await api('/links');
-    const rows = Object.entries(opens).filter(([c, v]) => v && c !== '-').map(([c, v]) => ({ c, ...v })).sort((a, b) => String(b.last).localeCompare(String(a.last)));
-    const anon = (opens['-'] || {}).n || 0;
-    $('#c-visits').textContent = rows.length || '';
-    $('#visits').innerHTML = (rows.length ? `<p class="sum">${rows.length} card${rows.length === 1 ? '' : 's'} opened so far</p><table>` +
-      rows.map(r => `<tr><td class="w">${esc(r.who || 'Card ' + r.c)}${off.includes(r.c) ? '<span class="off">switched off</span>' : ''}</td><td class="n">${r.n}×</td><td class="d meta">${esc(when(r.last))}</td></tr>`).join('') + '</table>'
-      : '<p class="empty">Nobody has opened their page yet.</p>') + (anon ? `<p class="meta" style="margin-top:14px">${anon} visit${anon === 1 ? '' : 's'} without a card's own code.</p>` : '');
+    const [{ opens, off }, { cards }] = await Promise.all([api('/links'), api('/cards').catch(() => ({ cards: [] }))]);
+    const rows = cards.map(c => ({ ...c, v: opens[c.code] || null }));
+    Object.entries(opens).forEach(([c, v]) => { if (v && c !== '-' && !cards.some(x => x.code === c)) rows.push({ code: c, who: v.who || 'Card ' + c, link: '', v }); });
+    rows.sort((a, b) => (b.v ? 1 : 0) - (a.v ? 1 : 0) || String(b.v && b.v.last || '').localeCompare(String(a.v && a.v.last || '')) || a.who.localeCompare(b.who));
+    const opened = rows.filter(r => r.v && (!cards.length || cards.some(c => c.code === r.code))).length, anon = (opens['-'] || {}).n || 0;
+    $('#c-visits').textContent = opened || '';
+    $('#visits').innerHTML = (rows.length ? `<p class="sum">${opened} of ${cards.length || rows.length} cards opened so far</p><table>` +
+      rows.map((r, i) => `<tr class="${r.v ? '' : 'dim'}"><td class="w">${esc(r.who)}${off.includes(r.code) ? '<span class="off">switched off</span>' : ''}<span class="meta">${r.v ? `${r.v.n}× · last ${esc(when(r.v.last))}` : 'not opened yet'}</span></td>` +
+        `<td class="d"><div class="acts">${r.link ? `<a class="link" href="${esc(peekLink(r.link))}" target="_blank" rel="noopener">View page</a>` : ''}${r.v ? `<button class="link" type="button" data-reset="${i}">Reset</button>` : ''}<button class="link" type="button" data-off="${i}">${off.includes(r.code) ? 'Switch on' : 'Switch off'}</button></div></td></tr>`).join('') + '</table>'
+      : '<p class="empty">Nobody has opened their page yet.</p>') +
+      (anon ? `<p class="meta" style="margin-top:14px">${anon} visit${anon === 1 ? '' : 's'} without a card's own code.</p>` : '') +
+      (!cards.length ? '<p class="meta" style="margin-top:14px">Run “Set up guest uploads” on the Mac once to list every card here, with a link to each page.</p>' : '') +
+      '<p class="meta" style="margin-top:14px">Viewing a page from here isn’t counted as a visit, and nothing can be sent from it.</p>';
+    $('#visits').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { const r = rows[b.dataset.reset];
+      confirm(`Reset visits for ${r.who}? Their next visit will notify you again.`) && act('Resetting', async () => { await post('/links/reset', { code: r.code }); await visits(); }); });
+    $('#visits').querySelectorAll('[data-off]').forEach(b => b.onclick = () => { const r = rows[b.dataset.off], isOff = off.includes(r.code);
+      confirm(isOff ? `Switch ${r.who}'s link back on?` : `Switch off ${r.who}'s link? Their QR code will show “This link isn’t active anymore” until you switch it back on.`) &&
+        act('Switching', async () => { await post('/links/off', { code: r.code, off: !isOff }); await visits(); }); });
   }
 
   // ----- photos guests sent -----
@@ -160,7 +185,8 @@
     for (const [w, list] of by) {
       const v = list.filter(x => VID.test(x.key)).length, p = list.length - v;
       const head = document.createElement('div'); head.className = 'who';
-      head.innerHTML = `<h3>${esc(w)}</h3><span class="meta">${[p && p + ' photo' + (p === 1 ? '' : 's'), v && v + ' video' + (v === 1 ? '' : 's')].filter(Boolean).join(', ')} · ${esc(when(list[0].uploaded))}</span>`;
+      head.innerHTML = `<h3>${esc(w)}</h3><span class="meta">${[p && p + ' photo' + (p === 1 ? '' : 's'), v && v + ' video' + (v === 1 ? '' : 's')].filter(Boolean).join(', ')} · ${esc(when(list[0].uploaded))} · <button class="link" type="button">Delete all</button></span>`;
+      head.querySelector('button').onclick = () => confirm(`Delete all ${list.length} files ${w} sent? This can’t be undone.`) && act('Deleting', async () => { await post('/uploads/delete', { keys: list.map(x => x.key) }); await photos(); });
       const grid = document.createElement('div'); grid.className = 'grid';
       const add = (from, to) => list.slice(from, to).forEach(it => {
         const c = document.createElement('button'); c.type = 'button'; c.className = 'cell';
@@ -182,6 +208,7 @@
     c._url = url;
     const el = VID.test(it.key) ? Object.assign(document.createElement('video'), { controls: true, playsInline: true, src: url }) : Object.assign(new Image(), { src: url, alt: '' });
     V.prepend(el); const s = $('#save'); s.href = url; s.download = it.key.split('/').pop().replace(/^[a-z2-9]{6}-/, '');
+    $('#del').onclick = () => confirm('Delete this file? This can’t be undone.') && act('Deleting', async () => { await post('/uploads/delete', { keys: [it.key] }); $('#close').onclick(); await photos(); });
   }
   $('#close').onclick = () => { V.hidden = true; [...V.querySelectorAll('video')].forEach(v => v.pause()); };
 

@@ -69,5 +69,7 @@ else
   echo "  $(node -p 'require("./media-keys.json").upload.ntfy')"
   echo "(keep that name private; anyone who has it sees the notifications)"
 fi
+# the list of cards for the inbox ("View page" and visits for every card)
+[ -f send-cards.mjs ] && [ -f guests.json ] && { node send-cards.mjs || true; }
 echo "Wedding inbox (notes, page visits, photos sent): https://seid.co/wedding/inbox/"
 pause
