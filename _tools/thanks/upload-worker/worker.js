@@ -92,6 +92,13 @@ async function isAdmin(req, env) {
 }
 const isOurKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}\/[^/]{1,80}\/[a-z2-9]{6}-[^/]{1,120}$/.test(k);
 
+// "Seattle, WA" in the US, "London, United Kingdom"-style elsewhere (country code only, to keep it short)
+function placeOf(cf) {
+  if (!cf) return '';
+  const city = clean(cf.city, 60), reg = clean(cf.regionCode || cf.region, 40), ctry = clean(cf.country, 4);
+  return [city, ctry === 'US' ? reg : (reg && city ? '' : reg), ctry && ctry !== 'US' ? ctry : ''].filter(Boolean).join(', ');
+}
+
 export default {
   async fetch(req, env, ctx) {
     const h = cors(req, env);
@@ -177,9 +184,12 @@ export default {
           const k = LINKS + 'opens/' + c + '.json', now = new Date().toISOString();
           const old = await readJSON(env, k, null), v = old || { n: 0, first: now };
           v.n++; v.last = now; if (off) v.blocked = (v.blocked || 0) + 1; if (who) v.who = who;
+          // rough place of the visit (Cloudflare's city guess; the IP address itself is never stored)
+          const place = placeOf(req.cf);
+          if (place) { const ps = (v.places || []).filter(x => x.p !== place); ps.unshift({ p: place, n: 1 + (((v.places || []).find(x => x.p === place) || {}).n || 0), last: now }); v.places = ps.slice(0, 6); }
           await env.UP.put(k, JSON.stringify(v));
           // the first time a card's page is opened: one phone notification for Peter, with whose card it is
-          if (!old && who && !off) await notify(env, 'Thank-you page opened', `${who} opened their thank-you page.`, 'envelope');
+          if (!old && who && !off) await notify(env, 'Thank-you page opened', `${who} opened their thank-you page${place ? ' (' + place + ')' : ''}.`, 'envelope');
         })().catch(() => {}));
         return json({ off }, 200, h);
       }

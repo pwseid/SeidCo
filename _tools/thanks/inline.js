@@ -14,6 +14,8 @@ const MIME = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png',
 const dataUrl = f => `data:${MIME[path.extname(f)]};base64,${fs.readFileSync(f).toString('base64')}`;
 
 const web = JSON.parse(read(p('web', 'manifest.json')));
+const plainName = n => n.replace(/\s*\([^)]*\)/g, '').trim();
+const plainLabel = g => (g.label === 'Peter / Summer' ? g.label : g.names.map(plainName).join(' / '));
 const config = JSON.parse(read(p('config.json')));
 delete config._note;
 // Personal links: one private code per group, kept stable in guests.json (created on first build).
@@ -72,18 +74,28 @@ const data = {
   photoCrop: web.photoCrop,
   bgEmpty: dataUrl(p('web', web.backgroundEmpty)),
   boat: { box: web.boat.box, hull: dataUrl(p('web', web.boat.hull)), railUpper: dataUrl(p('web', web.boat.railUpper)), railBow: dataUrl(p('web', web.boat.railBow)) },
+  // guests can read this once the page is unlocked: plain first names only, none of our "(Patee)"-style tags
   groups: web.groups.map(g => ({
-    label: g.label, names: g.names, x: g.x, y: g.y, w: g.w, h: g.h, feetY: g.feetY, src: dataUrl(p('web', g.file)),
+    label: plainLabel(g), names: g.names.map(plainName), x: g.x, y: g.y, w: g.w, h: g.h, feetY: g.feetY, src: dataUrl(p('web', g.file)),
   })),
 };
 
 const css = read(p('src', 'style.css')).replace('__FONT_CAVEAT__', () => dataUrl(p('src', 'fonts', 'caveat-latin.woff2'))); // only if the CSS asks for it
 // prelude.js opens the visitor's own entry (async), then runs the page
 const js = read(p('src', 'prelude.js')) + '\nwindow.__THANKS_MAIN__ = () => {\n' + read(p('src', 'app.js')) + '\n' + read(p('src', 'photo.js')) + '\n' + read(p('src', 'media.js')) + '\n' + (fs.existsSync(p('src', 'upload.js')) ? read(p('src', 'upload.js')) : '') + '\n' + (fs.existsSync(p('src', 'message.js')) ? read(p('src', 'message.js')) : '') + '\n};\nwindow.__THANKS_GO__();';
+// no comments in what guests can read (they mention our own notes on who stands where)
+const { spawnSync } = require('child_process');
+function noComments(code) {
+  const r = spawnSync('npx', ['--yes', 'terser@5.51.4', '--comments', 'false'], { input: code, encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0 || !r.stdout) { console.error('Could not strip comments with terser (npx). Not building.\n' + (r.stderr || '')); process.exit(1); }
+  return r.stdout;
+}
+const jsOut = noComments(js);
+const cssOut = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 
-let html = read(p('src', 'index.html'));
-for (const [k, v] of [['/*__CSS__*/', css], ['__DATA__', json], ['/*__JS__*/', js.replace(/<\/script/gi, '<\\/script')]]) {
+let html = read(p('src', 'index.html')).replace(/<!--[\s\S]*?-->/g, '');
+for (const [k, v] of [['/*__CSS__*/', cssOut], ['__DATA__', json], ['/*__JS__*/', jsOut.replace(/<\/script/gi, '<\\/script')]]) {
   if (!html.includes(k)) { console.error('Placeholder ' + k + ' missing from src/index.html'); process.exit(1); }
   html = html.replace(k, () => v);
 }

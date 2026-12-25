@@ -158,12 +158,12 @@
     const opened = rows.filter(r => r.v && (!cards.length || cards.some(c => c.code === r.code))).length, anon = (opens['-'] || {}).n || 0;
     $('#c-visits').textContent = opened || '';
     $('#visits').innerHTML = (rows.length ? `<p class="sum">${opened} of ${cards.length || rows.length} cards opened so far</p><table>` +
-      rows.map((r, i) => `<tr class="${r.v ? '' : 'dim'}"><td class="w">${esc(r.who)}${off.includes(r.code) ? '<span class="off">switched off</span>' : ''}<span class="meta">${r.v ? `${r.v.n}× · last ${esc(when(r.v.last))}` : 'not opened yet'}</span></td>` +
+      rows.map((r, i) => `<tr class="${r.v ? '' : 'dim'}"><td class="w">${esc(r.who)}${off.includes(r.code) ? '<span class="off">switched off</span>' : ''}<span class="meta">${r.v ? `${r.v.n}× · last ${esc(when(r.v.last))}` : 'not opened yet'}</span>${r.v && r.v.places && r.v.places.length ? `<span class="meta where">From ${r.v.places.map(x => esc(x.p) + (r.v.places.length > 1 ? ` (${x.n}×)` : '')).join(' · ')}</span>` : ''}</td>` +
         `<td class="d"><div class="acts">${r.link ? `<a class="link" href="${esc(peekLink(r.link))}" target="_blank" rel="noopener">View page</a>` : ''}${r.v ? `<button class="link" type="button" data-reset="${i}">Reset</button>` : ''}<button class="link" type="button" data-off="${i}">${off.includes(r.code) ? 'Switch on' : 'Switch off'}</button></div></td></tr>`).join('') + '</table>'
       : '<p class="empty">Nobody has opened their page yet.</p>') +
       (anon ? `<p class="meta" style="margin-top:14px">${anon} visit${anon === 1 ? '' : 's'} without a card's own code.</p>` : '') +
       (!cards.length ? '<p class="meta" style="margin-top:14px">Run “Set up guest uploads” on the Mac once to list every card here, with a link to each page.</p>' : '') +
-      '<p class="meta" style="margin-top:14px">Viewing a page from here isn’t counted as a visit, and nothing can be sent from it.</p>';
+      '<p class="meta" style="margin-top:14px">Viewing a page from here isn’t counted as a visit, and nothing can be sent from it. Places are Cloudflare’s rough guess from each visit (recorded since Dec 25, 2026), and can be off, for example on cell data or a VPN.</p>';
     $('#visits').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { const r = rows[b.dataset.reset];
       confirm(`Reset visits for ${r.who}? Their next visit will notify you again.`) && act('Resetting', async () => { await post('/links/reset', { code: r.code }); await visits(); }); });
     $('#visits').querySelectorAll('[data-off]').forEach(b => b.onclick = () => { const r = rows[b.dataset.off], isOff = off.includes(r.code);
